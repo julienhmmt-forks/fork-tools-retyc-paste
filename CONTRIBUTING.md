@@ -4,7 +4,7 @@ Thanks for helping out. Please open an issue before large changes.
 
 ## Setup
 
-Go 1.26+, [bun](https://bun.sh) (the frontend never uses Node/npm) and golangci-lint 2.x.
+Go 1.27+, [bun](https://bun.sh) (the frontend never uses Node/npm) and golangci-lint 2.x.
 Run `make help` for the available targets. Before pushing: `make lint test`.
 
 ## Commits

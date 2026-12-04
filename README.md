@@ -244,7 +244,7 @@ gh attestation verify retyc-paste_<version>_linux_amd64.tar.gz --repo retyc/rety
 
 ## Development
 
-Requirements: Go 1.26+, [bun](https://bun.sh) (never Node/npm), golangci-lint 2.x.
+Requirements: Go 1.27+, [bun](https://bun.sh) (never Node/npm), golangci-lint 2.x.
 
 ```sh
 make help          # list targets
