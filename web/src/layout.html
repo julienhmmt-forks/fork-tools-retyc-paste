@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="{{robots}}">
+{{canonical}}
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#131a36">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="retyc-paste">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+{{og:url}}
+<meta property="og:image" content="%%ORIGIN%%/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="retyc-paste: encrypted pastebin for humans and AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{title}}">
+<meta name="twitter:description" content="{{description}}">
+<meta name="twitter:image" content="%%ORIGIN%%/og.png">
+<meta name="twitter:image:alt" content="retyc-paste: encrypted pastebin for humans and AI">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+{{jsonld}}
+<link rel="preload" href="{{font:400}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{asset:app.css}}">
+<script src="{{asset:theme.js}}"></script>
+<script type="module" src="{{asset:app.js}}"></script>
+</head>
+<body>
+<a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-default focus:px-3 focus:py-2">Skip to content</a>
+{{partial:header}}
+<main id="main">
+{{content}}
+</main>
+{{partial:footer}}
+{{partial:ai-dialog}}
+</body>
+</html>

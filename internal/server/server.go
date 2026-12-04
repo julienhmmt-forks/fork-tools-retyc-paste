@@ -1,0 +1,361 @@
+// Package server implements the retyc-paste HTTP server: REST API, hosted MCP
+// endpoint and embedded frontend (docs/SPEC.md §4).
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/retyc/retyc-paste/api"
+	"github.com/retyc/retyc-paste/internal/config"
+	"github.com/retyc/retyc-paste/internal/paste"
+	"github.com/retyc/retyc-paste/internal/ratelimit"
+)
+
+// Options configures a Server.
+type Options struct {
+	Version string
+	Logger  *slog.Logger
+	// Static is the built frontend (the content of web/dist). May be nil.
+	Static fs.FS
+}
+
+// Server is the retyc-paste HTTP handler.
+type Server struct {
+	cfg       *config.Config
+	svc       *paste.Service
+	log       *slog.Logger
+	version   string
+	resolver  *ratelimit.Resolver
+	createLim *ratelimit.Limiter
+	readLim   *ratelimit.Limiter
+	mcpLim    *ratelimit.Limiter // hosted MCP get_paste (server-side decryption)
+	// decryptSem bounds concurrent hosted MCP decryptions (PBKDF2 + up to
+	// max_size of output each); a full semaphore fails fast instead of queueing.
+	decryptSem chan struct{}
+	static     *static
+	handler    http.Handler
+
+	openapi     []byte
+	openapiETag string
+
+	// /readyz caches the storage ping: the endpoint is unauthenticated and
+	// not rate-limited. Holding readyMu during the ping makes concurrent
+	// probes wait for one shared result (single flight).
+	forwardWarned atomic.Bool
+
+	readyMu  sync.Mutex
+	readyAt  time.Time
+	readyErr error
+}
+
+// readyTTL is how long a /readyz storage ping result is reused.
+const readyTTL = 2 * time.Second
+
+// New builds the server and its routes.
+func New(svc *paste.Service, opts Options) (*Server, error) {
+	cfg := svc.Config()
+	log := opts.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	origin := ""
+	if cfg.PublicURL != nil {
+		origin = cfg.PublicURL.String()
+	}
+	st, err := loadStatic(opts.Static, origin, headScript(cfg.HeadScript, cfg.HeadScriptAttrs))
+	if err != nil {
+		return nil, fmt.Errorf("server: load frontend: %w", err)
+	}
+	if !st.has("index.html") {
+		log.Warn("frontend not built (no index.html in web/dist): serving a fallback page")
+	}
+	s := &Server{
+		cfg:       cfg,
+		svc:       svc,
+		log:       log,
+		version:   opts.Version,
+		resolver:  ratelimit.NewResolver(cfg.TrustedProxies),
+		createLim: ratelimit.New(cfg.RateCreate.PerSecond(), cfg.RateCreate.Burst),
+		readLim:   ratelimit.New(cfg.RateRead.PerSecond(), cfg.RateRead.Burst),
+		mcpLim:    ratelimit.New(cfg.RateMCP.PerSecond(), cfg.RateMCP.Burst),
+		static:    st,
+
+		decryptSem: make(chan struct{}, max(cfg.MCPMaxConcurrent, 1)),
+	}
+	if s.openapi, err = api.WithVersion(opts.Version); err != nil {
+		return nil, fmt.Errorf("server: openapi: %w", err)
+	}
+	s.openapiETag = newVariant(s.openapi, "").etag
+	mux := http.NewServeMux()
+	s.routes(mux)
+	s.handler = s.recoverer(s.securityHeaders(s.accessLog(mux)))
+	return s, nil
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+func (s *Server) routes(mux *http.ServeMux) {
+	s.registerAPI(mux)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "unknown API endpoint")
+	})
+
+	if s.cfg.MCPEnabled {
+		mux.Handle("/mcp", s.mcpHandler())
+	} else {
+		mux.HandleFunc("/mcp", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusNotFound, "mcp_disabled", "the MCP endpoint is disabled on this instance")
+		})
+	}
+
+	mux.HandleFunc("GET /{$}", s.page("index.html"))
+	mux.HandleFunc("GET /about", s.page("about.html"))
+	mux.HandleFunc("GET /docs", s.page("docs.html"))
+	mux.HandleFunc("GET /p/{id}", s.handlePastePage)
+	mux.HandleFunc("GET /assets/", s.handleAsset)
+	mux.HandleFunc("/", s.handleRootFile)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
+}
+
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("ETag", s.openapiETag)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(s.openapi))
+}
+
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	if err := s.ready(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "storage unreachable")
+		return
+	}
+	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
+}
+
+// ready pings the storage at most once per readyTTL.
+func (s *Server) ready(ctx context.Context) error {
+	s.readyMu.Lock()
+	defer s.readyMu.Unlock()
+	if !s.readyAt.IsZero() && time.Since(s.readyAt) < readyTTL {
+		return s.readyErr
+	}
+	// Detached from the request: the result is shared with other probes.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	s.readyErr = s.svc.Store().Ping(ctx)
+	s.readyAt = time.Now()
+	if s.readyErr != nil {
+		s.log.WarnContext(ctx, "readiness check failed", "err", s.readyErr)
+	}
+	return s.readyErr
+}
+
+// clientKey returns the rate limit key of the request's client.
+func (s *Server) clientKey(r *http.Request) string {
+	s.warnUntrustedForwarding(r)
+	return ratelimit.Key(s.resolver.ClientIP(r))
+}
+
+// warnUntrustedForwarding logs once when a loopback or private peer sends
+// forwarding headers without being a trusted proxy: the server most likely
+// runs behind a reverse proxy that is not configured, so every client is
+// rate-limited as the proxy's address.
+func (s *Server) warnUntrustedForwarding(r *http.Request) {
+	if s.forwardWarned.Load() || (r.Header.Get("X-Forwarded-For") == "" && r.Header.Get("X-Real-IP") == "") {
+		return
+	}
+	peer, ok := peerAddr(r)
+	if !ok || (!peer.IsLoopback() && !peer.IsPrivate()) || s.isTrustedProxy(peer) {
+		return
+	}
+	if s.forwardWarned.CompareAndSwap(false, true) {
+		s.log.WarnContext(r.Context(), "request with X-Forwarded-For / X-Real-IP from a local peer that is not a trusted proxy: "+
+			"configure RETYC_PASTE_TRUSTED_PROXIES, all clients share one rate-limit bucket", "peer", peer.String())
+	}
+}
+
+func peerAddr(r *http.Request) (netip.Addr, bool) {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ap.Addr().Unmap(), true
+}
+
+func (s *Server) isTrustedProxy(a netip.Addr) bool {
+	for _, p := range s.cfg.TrustedProxies {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// allow applies a rate limiter and writes a 429 response when exhausted.
+func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, key string) bool {
+	ok, retry := lim.Allow(key)
+	if !ok {
+		w.Header().Set("Retry-After", retryAfter(retry))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
+	}
+	return ok
+}
+
+func retryAfter(d time.Duration) string {
+	secs := int64((d + time.Second - 1) / time.Second)
+	return strconv.FormatInt(max(secs, 1), 10)
+}
+
+// baseURL returns the public base URL (no trailing slash).
+func (s *Server) baseURL(r *http.Request) string {
+	if s.cfg.PublicURL != nil {
+		return s.cfg.PublicURL.String()
+	}
+	scheme, host := "http", r.Host
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if s.fromTrustedProxy(r) {
+		if p := r.Header.Get("X-Forwarded-Proto"); p == "https" || p == "http" {
+			scheme = p
+		}
+		if h := r.Header.Get("X-Forwarded-Host"); h != "" && validHost(h) {
+			host = h
+		}
+	}
+	return scheme + "://" + host
+}
+
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	a, ok := peerAddr(r)
+	return ok && s.isTrustedProxy(a)
+}
+
+func validHost(h string) bool {
+	return !strings.ContainsAny(h, "/\\@?#, \t\r\n")
+}
+
+// --- middleware ---
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	hsts := s.cfg.PublicURL != nil && s.cfg.PublicURL.Scheme == "https"
+	csp := s.cfg.CSP
+	if csp == "" {
+		csp = config.DefaultCSP
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		if hsts {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += int64(n)
+	return n, err
+}
+
+// Flush supports streaming responses (MCP).
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// accessLog logs one line per request. It never logs query strings, bodies,
+// URL fragments (never sent anyway), keys or delete tokens.
+func (s *Server) accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(sw, r)
+		if sw.status == 0 {
+			sw.status = http.StatusOK
+		}
+		level := slog.LevelInfo
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			level = slog.LevelDebug
+		}
+		if sw.status >= 500 {
+			level = slog.LevelError
+		}
+		s.log.LogAttrs(r.Context(), level, "request",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", sw.status),
+			slog.Int64("bytes", sw.bytes),
+			slog.Duration("duration", time.Since(start)),
+		)
+	})
+}
+
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler { //nolint:errorlint // sentinel compared by identity, as net/http does
+					panic(v)
+				}
+				s.log.ErrorContext(r.Context(), "panic serving request", "path", r.URL.Path, "panic", v)
+				writeError(w, http.StatusInternalServerError, "internal", "internal server error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// internalError logs err and writes a generic 500, or the client-facing
+// error if err is a *paste.Error.
+func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
+	var pe *paste.Error
+	if errors.As(err, &pe) {
+		writeError(w, pe.Status, pe.Code, pe.Message)
+		return
+	}
+	s.log.ErrorContext(r.Context(), "request failed", "path", r.URL.Path, "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal server error")
+}

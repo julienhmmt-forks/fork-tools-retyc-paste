@@ -1,0 +1,134 @@
+<div class="container-ui py-6 sm:py-10" x-data="create" @keydown.ctrl.enter.window="onShortcut" @keydown.meta.enter.window="onShortcut" @keydown.ctrl.shift.c.window="onCopyShortcut" @keydown.meta.shift.c.window="onCopyShortcut">
+  <div class="mx-auto max-w-4xl">
+
+    <!-- Editor -->
+    <section x-show="noResult" class="rise" aria-labelledby="new-title">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 id="new-title" class="text-xl font-bold tracking-tight text-highlighted sm:text-2xl">Encrypted pastebin for humans and AI</h1>
+        <span class="badge badge-primary hidden cursor-help sm:inline-flex" title="Encrypted in your browser. The key stays in the link (after the #) and never reaches the server.">
+          {{i shield-check size-4 }} <span>Zero-knowledge</span>
+        </span>
+      </div>
+
+      <div class="card card-glow">
+        <div class="editor">
+          <div id="gutter" class="editor-gutter" aria-hidden="true" x-text="gutter">1</div>
+          <textarea id="editor" class="editor-text" x-model="text" @input="onInput" @scroll="onScroll" @keydown.tab="onTab"
+            wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
+            aria-label="Paste content"
+            placeholder="Paste or type your text here. It is encrypted before it leaves your browser."></textarea>
+        </div>
+        <div class="editor-bar">
+          <span x-text="stats">1 line · 0 B / 1 MB</span>
+          <span class="hidden items-center gap-3 sm:flex">
+            <span>Tab inserts a tab · Shift+Tab leaves the editor</span>
+            <span :class="meterClass" aria-hidden="true"><span :style="meterStyle"></span></span>
+          </span>
+        </div>
+
+        <div class="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-[12rem_1fr_auto] lg:items-end">
+          <div>
+            <label for="exp" class="label">{{i clock size-3.5 }} <span>Expires</span></label>
+            <select id="exp" class="field" x-model="expiration">
+              <template x-for="e in expirations" :key="e.value">
+                <option :value="e.value" x-text="e.label"></option>
+              </template>
+            </select>
+          </div>
+          <div>
+            <label for="pw" class="label">{{i key-round size-3.5 }} <span>Password (optional)</span></label>
+            <div class="relative">
+              <input id="pw" class="field pr-10" :type="pwType" x-model="password" autocomplete="new-password" spellcheck="false"
+                placeholder="Extra protection">
+              <button type="button" class="absolute inset-y-0 right-0 flex items-center px-3 text-dimmed hover:text-default focus-visible:text-primary focus-visible:outline-none" @click="togglePw" aria-label="Show password" :aria-pressed="pwPressed">
+                <span x-show="!showPw">{{i eye size-4 }}</span><span x-show="showPw" x-cloak>{{i eye-off size-4 }}</span>
+              </button>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 sm:col-span-2 lg:col-span-1 lg:pb-1.5">
+            <button type="button" id="burn" role="switch" class="switch" :aria-checked="burnLabel" aria-labelledby="burn-label" @click="toggleBurn"><span></span></button>
+            <label id="burn-label" for="burn" class="cursor-pointer text-sm leading-tight">
+              <span class="flex items-center gap-1.5 font-medium text-highlighted">{{i flame size-4 }} <span>Burn after reading</span></span>
+              <span class="text-xs text-muted">Deleted on first view</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3 border-t border-default p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p class="hidden text-xs text-muted sm:block"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
+          <button type="button" class="btn btn-lg btn-primary btn-solid justify-center px-5 sm:order-last" @click="create" :disabled="busy">
+            <span x-show="busy" class="animate-spin">{{i loader-circle size-4 }}</span>
+            <span x-show="!busy">{{i lock size-4 }}</span>
+            <span x-text="createLabel">Create paste</span>
+          </button>
+          <div class="flex-1 sm:order-2">
+            <p x-show="error" x-cloak role="alert" class="alert alert-error">{{i triangle-alert size-4 mt-0.5 flex-none }} <span x-text="error"></span></p>
+            <p x-show="warn" x-cloak class="alert alert-warn">{{i triangle-alert size-4 mt-0.5 flex-none }} <span x-text="warn"></span></p>
+          </div>
+        </div>
+      </div>
+
+      <p class="mt-5 text-center text-sm">
+        <a href="/docs#ai" data-open-ai aria-haspopup="dialog" class="inline-flex items-center gap-1.5 text-muted transition-colors hover:text-primary">{{i bot size-4 }} Use it from your AI assistant {{i arrow-right size-3.5 }}</a>
+      </p>
+
+      <section class="mt-12 border-t border-default pt-8" aria-labelledby="why-title">
+        <h2 id="why-title" class="text-center text-lg font-bold text-highlighted">Why retyc-paste</h2>
+        <ul class="mt-5 grid gap-4 text-sm text-muted sm:grid-cols-3">
+          <li class="rounded-lg border border-default bg-default p-4"><strong class="mb-1 flex items-center gap-1.5 font-medium text-highlighted">{{i shield-check size-4 text-primary }} Zero-knowledge</strong>Share code, logs and notes securely: text is encrypted in your browser and the key never reaches the server.</li>
+          <li class="rounded-lg border border-default bg-default p-4"><strong class="mb-1 flex items-center gap-1.5 font-medium text-highlighted">{{i flame size-4 text-primary }} Burn after reading</strong>Pick an expiry, add a password or make the paste readable only once. No account, no tracking.</li>
+          <li class="rounded-lg border border-default bg-default p-4"><strong class="mb-1 flex items-center gap-1.5 font-medium text-highlighted">{{i bot size-4 text-primary }} MCP for AI assistants</strong>Let Claude, ChatGPT, Cursor or VS Code create share links, or use one <code class="font-mono text-xs">curl</code> command. An open-source PrivateBin alternative.</li>
+        </ul>
+      </section>
+    </section>
+
+    <!-- Result -->
+    <section x-show="hasResult" x-cloak class="rise" aria-labelledby="done-title">
+      <div class="card card-glow p-5 sm:p-8">
+        <div class="flex items-start gap-4">
+          <span class="flex size-11 flex-none items-center justify-center rounded-full bg-success/10 text-success">{{i check size-6 }}</span>
+          <div>
+            <h2 id="done-title" class="text-2xl font-bold tracking-tight text-highlighted">Paste created</h2>
+            <p class="mt-1 text-muted">Share this link. Only people who have it can read the paste.</p>
+          </div>
+        </div>
+
+        <label for="share" class="label mt-6">{{i link size-3.5 }} <span>Share link</span></label>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <input id="share" class="field font-mono" readonly :value="resultUrl" @focus="selectAll">
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-lg btn-primary btn-solid" @click="copyLink">
+              <span x-show="!copied">{{i copy size-4 }}</span><span x-show="copied" x-cloak>{{i check size-4 }}</span>
+              <span x-text="copyLabel">Copy</span>
+            </button>
+            <a class="btn btn-lg btn-neutral btn-outline" :href="resultHref" target="_blank" rel="noopener">{{i external-link size-4 }} <span>Open</span></a>
+          </div>
+        </div>
+        <p x-show="shareHint" x-cloak class="alert alert-info mt-4" x-text="shareHint"></p>
+        <p class="mt-2 text-xs text-muted"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></p>
+
+        <div class="mt-8 rounded-lg border border-default bg-muted p-4">
+          <label for="token" class="label">{{i trash-2 size-3.5 }} <span>Delete token</span></label>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <input id="token" class="field font-mono" readonly :value="resultToken" @focus="selectAll">
+            <div class="flex gap-2">
+              <button type="button" class="btn btn-lg btn-neutral btn-outline" @click="copyToken">
+                <span x-show="!tokenCopied">{{i copy size-4 }}</span><span x-show="tokenCopied" x-cloak>{{i check size-4 }}</span>
+                <span>Copy</span>
+              </button>
+              <button type="button" class="btn btn-lg btn-error btn-soft" @click="remove" :disabled="deleted">{{i trash-2 size-4 }} <span>Delete now</span></button>
+            </div>
+          </div>
+          <p class="mt-2 text-xs text-muted">Shown once. Keep it if you want to delete this paste early.</p>
+          <p x-show="deleted" x-cloak class="alert alert-ok mt-3">{{i check size-4 mt-0.5 flex-none }} <span>Paste deleted from the server.</span></p>
+          <p x-show="error" x-cloak role="alert" class="alert alert-error mt-3" x-text="error"></p>
+        </div>
+
+        <div class="mt-6">
+          <button type="button" class="btn btn-lg btn-neutral btn-soft" @click="reset">{{i plus size-4 }} <span>New paste</span></button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>

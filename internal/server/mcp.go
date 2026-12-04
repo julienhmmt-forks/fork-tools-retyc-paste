@@ -1,0 +1,185 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/retyc/retyc-paste/internal/crypto"
+	"github.com/retyc/retyc-paste/internal/mcptools"
+	"github.com/retyc/retyc-paste/internal/paste"
+	"github.com/retyc/retyc-paste/internal/ratelimit"
+	"github.com/retyc/retyc-paste/internal/store"
+)
+
+// Internal headers set by the /mcp middleware so that tool handlers (which
+// only see request headers) know the client and the public base URL. Values
+// sent by clients are always overwritten.
+const (
+	hdrClientKey = "X-Retyc-Paste-Internal-Client"
+	hdrBaseURL   = "X-Retyc-Paste-Internal-Base"
+)
+
+func (s *Server) mcpHandler() http.Handler {
+	expirations := s.cfg.ExpirationLabels()
+	if s.cfg.AllowNever {
+		expirations = append(expirations, "never")
+	}
+	srv := mcptools.NewServer(&hostedBackend{s: s}, mcptools.Options{
+		Version: s.version, Hosted: true,
+		Expirations: expirations, DefaultExpiration: s.cfg.DefaultExpiration,
+	})
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
+		Stateless:           true,
+		JSONResponse:        true,
+		MaxRequestBodyBytes: maxBodyBytes(s.cfg.MaxSize),
+		// The server usually runs behind a reverse proxy on localhost with a
+		// public Host header; browser cross-origin requests are blocked below.
+		DisableLocalhostProtection: true,
+	})
+	cop := newCrossOriginProtection()
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set(hdrClientKey, s.clientKey(r))
+		r.Header.Set(hdrBaseURL, s.baseURL(r))
+		w.Header().Set("Cache-Control", "no-store")
+		h.ServeHTTP(w, r)
+	})
+	return cop.Handler(inner)
+}
+
+type hostedBackend struct{ s *Server }
+
+// errBusy is returned when every hosted decryption slot is in use.
+var errBusy = &paste.Error{
+	Status: http.StatusServiceUnavailable, Code: "busy",
+	Message: "the server is busy decrypting other pastes: retry in a few seconds",
+}
+
+// toolError converts internal errors into safe tool errors.
+func (b *hostedBackend) toolError(ctx context.Context, err error) error {
+	var pe *paste.Error
+	if errors.As(err, &pe) {
+		return pe
+	}
+	b.s.log.ErrorContext(ctx, "mcp tool failed", "err", err)
+	return errors.New("internal server error")
+}
+
+func (b *hostedBackend) limit(req *mcp.CallToolRequest, lim *ratelimit.Limiter) error {
+	key := "unknown"
+	if req != nil && req.Extra != nil && req.Extra.Header != nil {
+		key = req.Extra.Header.Get(hdrClientKey)
+	}
+	if ok, retry := lim.Allow(key); !ok {
+		return &paste.Error{
+			Status: http.StatusTooManyRequests, Code: "rate_limited",
+			Message: "rate limited: retry in " + retryAfter(retry) + "s",
+		}
+	}
+	return nil
+}
+
+func (b *hostedBackend) base(req *mcp.CallToolRequest) string {
+	if b.s.cfg.PublicURL != nil {
+		return b.s.cfg.PublicURL.String()
+	}
+	if req != nil && req.Extra != nil && req.Extra.Header != nil {
+		return req.Extra.Header.Get(hdrBaseURL)
+	}
+	return ""
+}
+
+func formatTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in mcptools.CreateInput) (*mcptools.CreateOutput, error) {
+	if err := b.limit(req, b.s.createLim); err != nil {
+		return nil, err
+	}
+	c, err := b.s.svc.CreatePlain(ctx, paste.PlainInput{
+		Text:             in.Text,
+		Password:         in.Password,
+		BurnAfterReading: in.BurnAfterReading,
+		ExpiresIn:        in.ExpiresIn,
+	})
+	if err != nil {
+		return nil, b.toolError(ctx, err)
+	}
+	return &mcptools.CreateOutput{
+		URL:         b.base(req) + "/p/" + c.ID + "#" + crypto.EncodeKey(c.Key),
+		ID:          c.ID,
+		DeleteToken: c.DeleteToken,
+		ExpiresAt:   formatTime(c.ExpiresAt),
+	}, nil
+}
+
+// ParseShareURL extracts the paste id and key from a share URL.
+func ParseShareURL(raw string) (id string, key []byte, u *url.URL, err error) {
+	u, err = url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", nil, nil, errors.New("invalid URL")
+	}
+	id, ok := strings.CutPrefix(u.Path, "/p/")
+	if !ok || !store.ValidID(id) {
+		return "", nil, nil, errors.New("not a paste URL: expected https://<host>/p/<id>#<key>")
+	}
+	if u.Fragment == "" {
+		return "", nil, nil, errors.New("the URL has no #key fragment: the full share URL is required")
+	}
+	key, err = crypto.DecodeKey(u.Fragment)
+	if err != nil {
+		return "", nil, nil, errors.New("invalid key in the URL fragment")
+	}
+	return id, key, u, nil
+}
+
+func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mcptools.GetInput) (*mcptools.GetOutput, error) {
+	// Server-side decryption is the most expensive call (PBKDF2, output up
+	// to max_size): it has its own, stricter bucket.
+	if err := b.limit(req, b.s.mcpLim); err != nil {
+		return nil, err
+	}
+	id, key, u, err := ParseShareURL(in.URL)
+	if err != nil {
+		return nil, &paste.Error{Status: http.StatusBadRequest, Code: "invalid_url", Message: err.Error()}
+	}
+	if pub := b.s.cfg.PublicURL; pub != nil && !strings.EqualFold(u.Host, pub.Host) {
+		return nil, &paste.Error{
+			Status: http.StatusBadRequest, Code: "invalid_url",
+			Message: "this URL belongs to another server (" + u.Host + "); this server is " + pub.Host,
+		}
+	}
+	select {
+	case b.s.decryptSem <- struct{}{}:
+		defer func() { <-b.s.decryptSem }()
+	default:
+		return nil, errBusy
+	}
+	var text string
+	p, err := b.s.svc.GetChecked(ctx, id, func(p *store.Paste) error {
+		// Decrypt before a burn-after-reading paste is consumed, so that a
+		// wrong password does not destroy it.
+		var err error
+		text, err = b.s.svc.Decrypt(p, key, in.Password)
+		return err
+	})
+	if err != nil {
+		return nil, b.toolError(ctx, err)
+	}
+	return &mcptools.GetOutput{
+		ID:               p.ID,
+		Text:             text,
+		BurnAfterReading: p.BurnAfterRead,
+		CreatedAt:        formatTime(&p.CreatedAt),
+		ExpiresAt:        formatTime(p.ExpiresAt),
+	}, nil
+}

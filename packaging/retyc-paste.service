@@ -1,0 +1,50 @@
+[Unit]
+Description=retyc-paste - minimal pastebin
+Documentation=https://github.com/retyc/retyc-paste
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=retyc-paste
+Group=retyc-paste
+EnvironmentFile=-/etc/retyc-paste/retyc-paste.env
+Environment=RETYC_PASTE_DATA_DIR=/var/lib/retyc-paste
+ExecStart=/usr/bin/retyc-paste serve
+Restart=on-failure
+RestartSec=2s
+
+# Data directory managed by systemd (/var/lib/retyc-paste)
+StateDirectory=retyc-paste
+StateDirectoryMode=0750
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

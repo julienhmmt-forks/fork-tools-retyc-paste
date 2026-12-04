@@ -1,0 +1,26 @@
+# Binaries and build output
+/bin/
+/dist/
+/retyc-paste
+*.exe
+*.test
+*.out
+coverage.*
+# Frontend
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+# Runtime data and secrets
+/data/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+# Tooling artifacts
+.playwright-mcp/
+# Editor swap files
+*.swp
+*.swo
+*~

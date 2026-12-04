@@ -1,0 +1,82 @@
+<div x-data="aiSetup">
+<dialog id="ai-dialog" x-ref="dialog" class="ai-dialog" aria-labelledby="ai-dialog-title" @click="backdrop">
+  <div class="ai-dialog-body">
+    <header class="ai-dialog-header">
+      <h2 id="ai-dialog-title">{{i bot size-5 text-primary }} Use retyc-paste with your AI</h2>
+      <button type="button" class="ai-dialog-close" @click="close" aria-label="Close">{{i x size-5 }}</button>
+    </header>
+
+    <ol class="ai-steps">
+      <li>
+        <p><strong>Copy this connector URL.</strong> No account, no API key.</p>
+        <div class="ai-url">
+          <code x-text="url">https://paste.retyc.com/mcp</code>
+          <button type="button" class="btn btn-sm btn-primary btn-solid" @click="copyURL">
+            <span class="inline-flex items-center gap-1.5" x-show="notCopied">{{i copy size-3.5 }} Copy</span>
+            <span class="inline-flex items-center gap-1.5" x-show="copied">{{i check size-3.5 }} Copied</span>
+          </button>
+        </div>
+      </li>
+      <li>
+        <p><strong>Add it to your assistant.</strong> Pick yours:</p>
+        <div class="ai-tabs" role="tablist" aria-label="AI assistant" @keydown="keynav">
+          <button type="button" role="tab" id="tab-claude" data-tab="claude" aria-controls="panel-claude" :aria-selected="isClaude" :tabindex="claudeTabIndex" @click="select">Claude</button>
+          <button type="button" role="tab" id="tab-chatgpt" data-tab="chatgpt" aria-controls="panel-chatgpt" :aria-selected="isChatGPT" :tabindex="chatgptTabIndex" @click="select">ChatGPT</button>
+          <button type="button" role="tab" id="tab-claude-code" data-tab="claude-code" aria-controls="panel-claude-code" :aria-selected="isClaudeCode" :tabindex="claudeCodeTabIndex" @click="select">Claude Code</button>
+          <button type="button" role="tab" id="tab-cursor" data-tab="cursor" aria-controls="panel-cursor" :aria-selected="isCursor" :tabindex="cursorTabIndex" @click="select">Cursor</button>
+          <button type="button" role="tab" id="tab-vscode" data-tab="vscode" aria-controls="panel-vscode" :aria-selected="isVSCode" :tabindex="vscodeTabIndex" @click="select">VS Code</button>
+        </div>
+
+        <div role="tabpanel" id="panel-claude" aria-labelledby="tab-claude" class="ai-panel" x-show="isClaude">
+          <ol>
+            <li>Go to <strong>Customize → Connectors</strong>, click <strong>+ Add</strong>, then <strong>Add custom connector</strong>.</li>
+            <li>Paste the URL, choose <strong>No sign in</strong>, click <strong>Add</strong>.</li>
+            <li>In a chat, open <strong>+ → Connectors</strong> and turn retyc-paste on.</li>
+          </ol>
+          <p class="ai-note">Works on claude.ai and Claude Desktop.</p>
+        </div>
+        <div role="tabpanel" id="panel-chatgpt" aria-labelledby="tab-chatgpt" class="ai-panel" x-show="isChatGPT">
+          <ol>
+            <li>Open <strong>Plugins</strong>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>.</li>
+            <li>Paste the URL under <strong>Connection</strong>, with no authentication.</li>
+            <li>Create it and enable it in your chat.</li>
+          </ol>
+          <p class="ai-note">Depends on your plan; on business workspaces an admin may have to add it.</p>
+        </div>
+        <div role="tabpanel" id="panel-claude-code" aria-labelledby="tab-claude-code" class="ai-panel" x-show="isClaudeCode">
+          <p>Run this in your terminal:</p>
+          <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code x-text="claudeCodeCmd">claude mcp add --transport http retyc-paste https://paste.retyc.com/mcp</code></pre></div>
+        </div>
+        <div role="tabpanel" id="panel-cursor" aria-labelledby="tab-cursor" class="ai-panel" x-show="isCursor">
+          <p>Add this to <code>~/.cursor/mcp.json</code>:</p>
+          <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code x-text="cursorJSON">{
+"mcpServers": {
+  "retyc-paste": {
+    "url": "https://paste.retyc.com/mcp"
+  }
+}
+}</code></pre></div>
+        </div>
+        <div role="tabpanel" id="panel-vscode" aria-labelledby="tab-vscode" class="ai-panel" x-show="isVSCode">
+          <p>Add this to <code>.mcp.json</code> at the root of your workspace:</p>
+          <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code x-text="vscodeJSON">{
+"mcpServers": {
+  "retyc-paste": {
+    "type": "http",
+    "url": "https://paste.retyc.com/mcp"
+  }
+}
+}</code></pre></div>
+        </div>
+      </li>
+      <li>
+        <p><strong>Just ask.</strong> For example: <em>“put this log in a paste and give me the link”</em>.</p>
+      </li>
+    </ol>
+
+    <footer class="ai-dialog-footer">
+      <p>The server sees the text briefly while encrypting it. <a href="/docs#advanced" @click="close">Need end-to-end encryption?</a></p>
+    </footer>
+  </div>
+</dialog>
+</div>

@@ -1,0 +1,349 @@
+/* retyc-paste components */
+@layer components {
+  /* ---------- Header / footer ---------- */
+  .site-header {
+    @apply sticky top-0 z-40 border-b border-default bg-default/75 backdrop-blur-md dark:border-white/10 dark:bg-(--band-bg);
+  }
+  .site-header > div {
+    @apply container-ui flex h-(--ui-header-height) items-center justify-between gap-4;
+  }
+  .brand {
+    @apply flex items-center gap-2.5 text-2xl font-bold tracking-tight text-highlighted;
+  }
+  /* Brand icon (blue on its own light tile, from retyc/brand-assets): stands out in both themes. */
+  .brand img {
+    @apply size-9 rounded-lg;
+  }
+  .brand small {
+    @apply rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wider text-primary uppercase;
+  }
+  .nav-link {
+    @apply hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:inline-flex;
+  }
+  .site-footer {
+    @apply border-t border-default bg-default/60 text-sm text-muted dark:border-white/10 dark:bg-(--band-bg-deep);
+  }
+  .site-footer > div {
+    @apply container-ui flex flex-col items-center justify-between gap-3 py-6 sm:flex-row;
+  }
+  .site-footer a {
+    @apply font-medium text-default underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none;
+  }
+  .site-footer nav {
+    @apply flex items-center gap-4;
+  }
+
+  /* ---------- Cards ---------- */
+  .card {
+    @apply rounded-xl border border-default bg-default shadow-[0_1px_2px_rgb(15_23_42/0.04),0_4px_16px_-4px_rgb(15_23_42/0.08)] dark:shadow-none;
+  }
+  .card-glow {
+    @apply shadow-[0_1px_2px_rgb(15_23_42/0.05),0_12px_40px_-12px_color-mix(in_srgb,var(--color-primary-600)_25%,transparent)] dark:shadow-[0_12px_40px_-16px_color-mix(in_srgb,var(--color-primary-500)_30%,transparent)];
+  }
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-md bg-default px-2 py-1 text-xs font-medium text-muted ring-1 ring-default ring-inset;
+  }
+  .badge-primary {
+    @apply bg-primary/10 text-primary;
+  }
+  .badge-warn {
+    @apply bg-warning/10 text-warning;
+  }
+  .badge-error {
+    @apply bg-error/10 text-error;
+  }
+  .badge-ok {
+    @apply bg-success/10 text-success;
+  }
+  .alert {
+    @apply flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm;
+  }
+  .alert-error {
+    @apply border-error/30 bg-error/10 text-error;
+  }
+  .alert-warn {
+    @apply border-warning/30 bg-warning/10 text-warning;
+  }
+  .alert-ok {
+    @apply border-success/30 bg-success/10 text-success;
+  }
+  .alert-info {
+    @apply border-primary/30 bg-primary/10 text-primary;
+  }
+
+  /* ---------- Form controls ---------- */
+  .label {
+    @apply mb-1.5 flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted uppercase;
+  }
+  .field {
+    @apply block w-full rounded-md bg-default px-3 py-2 text-sm text-highlighted ring ring-accented ring-inset transition placeholder:text-dimmed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary;
+  }
+  select.field {
+    @apply cursor-pointer appearance-none pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9ea7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 1.1rem;
+  }
+  .switch {
+    @apply relative inline-flex h-6 w-11 flex-none items-center rounded-full bg-accented transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
+  }
+  .switch[aria-checked='true'] {
+    @apply bg-error;
+  }
+  .switch > span {
+    @apply inline-block size-5 translate-x-0.5 rounded-full bg-white shadow transition-transform;
+  }
+  .switch[aria-checked='true'] > span {
+    @apply translate-x-5.5;
+  }
+  kbd {
+    @apply rounded border border-accented bg-elevated px-1.5 py-0.5 font-mono text-[0.7rem] text-muted;
+  }
+
+  /* ---------- Editor ---------- */
+  .editor {
+    @apply relative flex overflow-hidden rounded-t-xl bg-default font-mono text-[0.8125rem] leading-6;
+    /* Phones: the editor takes what the screen leaves once the options and the button fit. */
+    height: clamp(8rem, calc(100svh - 32rem), 40rem);
+    @variant sm {
+      height: clamp(18rem, 52vh, 40rem);
+    }
+  }
+  /* On phones the editor wraps long lines (no sideways scrolling); a wrapped line spans several
+     rows, which the line-number gutter cannot follow, so it is hidden there. */
+  .editor-gutter {
+    @apply hidden w-12 flex-none overflow-hidden sm:block border-r border-default bg-muted px-2 pt-3 pb-8 text-right whitespace-pre text-dimmed select-none;
+  }
+  .editor-text {
+    @apply block h-full min-w-0 flex-1 resize-none overflow-auto bg-transparent p-3 wrap-anywhere whitespace-pre-wrap text-highlighted outline-none placeholder:text-dimmed sm:wrap-normal sm:whitespace-pre;
+    tab-size: 4;
+  }
+  .editor-bar {
+    @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-b-xl border-t border-default bg-muted px-3 py-2 text-xs text-muted;
+  }
+  .meter {
+    @apply h-1 w-28 overflow-hidden rounded-full bg-accented;
+  }
+  .meter > span {
+    @apply block h-full rounded-full bg-primary transition-[width,background-color] duration-300;
+  }
+  .meter.over > span {
+    @apply bg-error;
+  }
+
+  /* ---------- Paste view ---------- */
+  /* On phones the page scrolls vertically, not the code box: no nested vertical scrollbar. */
+  .code {
+    @apply overflow-auto rounded-b-xl bg-default py-3 font-mono text-[0.8125rem] leading-6 text-highlighted sm:max-h-[75vh];
+    tab-size: 4;
+  }
+  /* Thin scrollbars in the theme colours instead of the native ones */
+  .code,
+  .editor-text {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-border-accented) transparent;
+  }
+  .code-inner {
+    @apply flex;
+  }
+  .code-gutter {
+    @apply sticky left-0 z-10 m-0 w-14 flex-none bg-default pr-3 text-right text-dimmed select-none;
+  }
+  .code-content {
+    @apply m-0 flex-auto pr-4 whitespace-pre;
+  }
+  .code.wrap .code-content {
+    @apply min-w-0 break-words whitespace-pre-wrap;
+  }
+  /* A wrapped line spans several rows, which a single-text-node gutter cannot follow. */
+  .code.wrap .code-gutter,
+  .code.raw .code-gutter {
+    display: none;
+  }
+  .code.wrap .code-content,
+  .code.raw .code-content {
+    @apply pl-4;
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded bg-elevated;
+  }
+
+  /* ---------- Prose (about / docs) ---------- */
+  .prose {
+    @apply text-default;
+  }
+  .prose h1 {
+    @apply mb-4 text-3xl font-bold tracking-tight text-highlighted sm:text-4xl;
+  }
+  .prose section[id] {
+    @apply scroll-mt-20;
+  }
+  .prose h2 {
+    @apply mt-12 mb-3 scroll-mt-24 text-2xl font-bold text-highlighted;
+  }
+  .prose h3 {
+    @apply mt-8 mb-2 scroll-mt-24 text-lg font-bold text-highlighted;
+  }
+  .prose p,
+  .prose li {
+    @apply leading-7;
+  }
+  .prose p {
+    @apply my-3;
+  }
+  .prose ul {
+    @apply my-4 list-disc ps-6 marker:text-neutral-400;
+  }
+  .prose ol {
+    @apply my-4 list-decimal ps-6 marker:text-muted;
+  }
+  .prose a {
+    @apply border-b border-transparent font-medium text-primary transition-colors hover:border-primary;
+  }
+  .prose strong {
+    @apply font-bold text-highlighted;
+  }
+  .prose code:not(pre code) {
+    @apply rounded bg-default px-1.5 py-0.5 font-mono text-[0.85em] text-highlighted ring-1 ring-default ring-inset;
+  }
+  .prose table {
+    @apply my-4 w-full text-left text-sm;
+  }
+  .prose th {
+    @apply border-b border-accented px-3 py-2 font-bold text-highlighted;
+  }
+  .prose td {
+    @apply border-b border-default px-3 py-2 align-top;
+  }
+  .prose .lead {
+    @apply text-lg text-muted;
+  }
+  .codeblock {
+    @apply relative my-4 overflow-hidden rounded-lg border border-default bg-neutral-950 text-neutral-100;
+  }
+  .codeblock pre {
+    /* Room for the copy button: above the code on phones, beside it on wider screens. */
+    @apply overflow-x-auto p-4 pt-11 font-mono text-[0.8rem] leading-6 sm:pt-4 sm:pr-24;
+  }
+  .codeblock button {
+    @apply absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs text-neutral-300 transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-primary-400 focus-visible:outline-none;
+  }
+  .method {
+    @apply mr-2 inline-block rounded bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-bold text-primary;
+  }
+
+  /* Crypto flow diagram (about) */
+  .prose .flow {
+    @apply my-6 grid list-none gap-3 ps-0 sm:grid-cols-4;
+  }
+  .flow > li {
+    @apply relative rounded-lg border border-default bg-default p-3 text-sm leading-6;
+  }
+  .flow > li > strong {
+    @apply mb-1 block text-xs font-bold tracking-wide text-primary uppercase;
+  }
+  .flow > li:not(:last-child)::after {
+    content: '→';
+    @apply absolute top-1/2 -right-3.5 hidden -translate-y-1/2 text-dimmed sm:block;
+  }
+}
+
+/* Entry animation, disabled for reduced motion */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.35s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* ---------- "Use with AI" dialog (header button) ---------- */
+@layer components {
+  .ai-dialog {
+    @apply m-auto w-[min(40rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-default bg-default p-0 text-default shadow-2xl;
+  }
+  .ai-dialog::backdrop {
+    @apply bg-neutral-950/60 backdrop-blur-sm;
+  }
+  .ai-dialog[open] {
+    animation: rise 0.2s ease-out both;
+  }
+  .ai-dialog-body {
+    @apply p-5 sm:p-7;
+  }
+  .ai-dialog-header {
+    @apply mb-5 flex items-start justify-between gap-4;
+  }
+  .ai-dialog-header h2 {
+    @apply flex items-center gap-2 text-xl font-bold text-highlighted;
+  }
+  .ai-dialog-close {
+    @apply -m-1.5 rounded-md p-1.5 text-muted transition-colors hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none;
+  }
+  .ai-steps {
+    @apply m-0 list-none space-y-6 p-0;
+    counter-reset: step;
+  }
+  .ai-steps > li {
+    @apply relative ps-10;
+    counter-increment: step;
+  }
+  .ai-steps > li::before {
+    content: counter(step);
+    @apply absolute start-0 top-0 flex size-7 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary;
+  }
+  .ai-steps p {
+    @apply my-0 mb-2 leading-7;
+  }
+  .ai-url {
+    @apply flex items-center gap-2 rounded-lg border border-default bg-muted p-1.5 ps-3;
+  }
+  .ai-url code {
+    @apply min-w-0 flex-1 font-mono text-sm break-all text-highlighted;
+  }
+  .ai-tabs {
+    @apply mb-3 flex flex-wrap gap-1 rounded-lg bg-elevated p-1;
+  }
+  .ai-tabs [role='tab'] {
+    @apply rounded-md px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none;
+  }
+  .ai-tabs [role='tab'][aria-selected='true'] {
+    @apply bg-default text-highlighted shadow-sm;
+  }
+  .ai-panel ol {
+    @apply my-0 list-decimal space-y-1.5 ps-5 text-sm leading-6;
+  }
+  .ai-panel p {
+    @apply text-sm;
+  }
+  .ai-panel code:not(pre code) {
+    @apply rounded bg-elevated px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .ai-note {
+    @apply mt-2 text-xs text-muted;
+  }
+  .ai-dialog-footer {
+    @apply mt-6 border-t border-default pt-4 text-xs text-muted;
+  }
+  .ai-dialog-footer a {
+    @apply font-medium text-primary hover:underline;
+  }
+}

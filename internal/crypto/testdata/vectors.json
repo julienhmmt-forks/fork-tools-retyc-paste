@@ -1,0 +1,57 @@
+[
+  {
+    "name": "plain",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "",
+    "burn_after_reading": false,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "OMhlCPkpJiY5oD1oc2OJkyn6BfAWCTpcNazyvdEV43qJPyww2RI_95mwKVOUGrX6udWyKA",
+    "aad": "retyc-paste:v1:0:0",
+    "plaintext": "Hello, Retyc! https://retyc.com/"
+  },
+  {
+    "name": "burn",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "",
+    "burn_after_reading": true,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "gKqFC2O2OwU6oMYMb3oNcsyYer70od8MBFlgTl0f5r7dFRRv_Hrr0grKGfQ5jA",
+    "aad": "retyc-paste:v1:1:0",
+    "plaintext": "burn after reading 🔥"
+  },
+  {
+    "name": "password",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "correct horse battery staple",
+    "burn_after_reading": false,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "TTQ4zoXggxjJwNQh5e2OGE_ZBIwxwPPupbzG_ppEf4dNjAa227-B0FYT8-hBW6fAGQ",
+    "aad": "retyc-paste:v1:0:1",
+    "plaintext": "secret with password\nline 2"
+  },
+  {
+    "name": "password_burn",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "pässwörd",
+    "burn_after_reading": true,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "NdJh0O7eFtdP4236kik8oiwLiPRAffJzlv6gGwX8-Nm2OZeJINtOBaFzW62ElIX5oUrOGg22",
+    "aad": "retyc-paste:v1:1:1",
+    "plaintext": "both flags — é à ü 日本"
+  },
+  {
+    "name": "empty",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "",
+    "burn_after_reading": false,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "y4CoPs9rlyEujX4AT3qBQ9gwet0s",
+    "aad": "retyc-paste:v1:0:0",
+    "plaintext": ""
+  }
+]

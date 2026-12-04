@@ -1,0 +1,83 @@
+<div class="container-ui py-6 sm:py-10" x-data="view" @keydown.ctrl.shift.c.window="copyLink" @keydown.meta.shift.c.window="copyLink">
+  <div class="mx-auto max-w-5xl">
+    <h1 class="sr-only">Encrypted paste</h1>
+
+    <!-- Loading -->
+    <section x-show="isLoading" aria-live="polite" aria-label="Loading">
+      <div class="card p-6">
+        <p class="mb-4 flex items-center gap-2 text-sm text-muted"><span class="animate-spin">{{i loader-circle size-4 }}</span> <span>Fetching and decrypting…</span></p>
+        <div class="space-y-2.5"><div class="skeleton h-4 w-3/4"></div><div class="skeleton h-4 w-1/2"></div><div class="skeleton h-4 w-2/3"></div><div class="skeleton h-4 w-1/3"></div></div>
+      </div>
+    </section>
+
+    <!-- Error -->
+    <section x-show="isError" x-cloak class="rise">
+      <div class="card card-glow mx-auto max-w-xl p-8 text-center">
+        <span class="mx-auto flex size-12 items-center justify-center rounded-full bg-error/10 text-error">
+          <span x-show="!errorIsNotFound">{{i triangle-alert size-6 }}</span><span x-show="errorIsNotFound" x-cloak>{{i flame size-6 }}</span>
+        </span>
+        <p class="mt-4 text-lg font-medium text-highlighted" role="alert" x-text="error"></p>
+        <a href="/" class="btn btn-lg btn-primary btn-solid mt-6">{{i plus size-4 }} <span>Back to the editor</span></a>
+      </div>
+    </section>
+
+    <!-- Burn after reading: explicit consent before the consuming read -->
+    <section x-show="isConfirm" x-cloak class="rise">
+      <div class="card card-glow mx-auto max-w-md p-6 text-center sm:p-8">
+        <span class="mx-auto flex size-12 items-center justify-center rounded-full bg-error/10 text-error">{{i flame size-6 }}</span>
+        <h2 class="mt-4 text-xl font-bold text-highlighted">This paste will be destroyed after you open it</h2>
+        <p class="mt-2 text-sm text-muted">It is set to burn after reading: it is deleted from the server as soon as it is revealed, and can never be opened again. Only continue if you are the intended reader.</p>
+        <button type="button" class="btn btn-lg btn-primary btn-solid btn-block mt-6" @click="reveal">{{i eye size-4 }} <span>Reveal</span></button>
+      </div>
+    </section>
+
+    <!-- Password -->
+    <section x-show="isPassword" x-cloak class="rise">
+      <form class="card card-glow mx-auto max-w-md p-6 sm:p-8" @submit.prevent="unlock">
+        <span class="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">{{i key-round size-6 }}</span>
+        <h2 class="mt-4 text-xl font-bold text-highlighted">Password required</h2>
+        <p class="mt-1 text-sm text-muted">This paste is protected by a password. It is checked in your browser only.</p>
+        <label for="pw" class="label mt-5">Password</label>
+        <input id="pw" type="password" class="field" x-model="password" autocomplete="current-password" required>
+        <p x-show="hasPwError" x-cloak role="alert" class="alert alert-error mt-3" x-text="pwError"></p>
+        <button type="submit" class="btn btn-lg btn-primary btn-solid btn-block mt-5" :disabled="busy">
+          <span x-show="busy" class="animate-spin">{{i loader-circle size-4 }}</span><span x-show="!busy">{{i lock-open size-4 }}</span>
+          <span>Decrypt</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- Paste -->
+    <section x-show="isReady" x-cloak class="rise" aria-label="Decrypted paste">
+      <div x-show="burned" x-cloak role="alert" class="alert alert-error mb-4">
+        {{i flame size-5 flex-none }} <span class="font-medium">This paste was deleted from the server when you opened it. Copy it now: it cannot be opened again.</span>
+      </div>
+
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="badge badge-primary">{{i shield-check size-4 }} <span>Decrypted in your browser</span></span>
+          <span class="badge">{{i clock size-3.5 }} <span x-text="remaining"></span></span>
+          <span x-show="burned" x-cloak class="badge badge-error">{{i flame size-3.5 }} <span>Burn after reading</span></span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" class="btn btn-md btn-neutral btn-outline" :aria-pressed="wrapPressed" @click="toggleWrap">{{i wrap-text size-4 }} <span>Wrap</span></button>
+          <button type="button" class="btn btn-md btn-neutral btn-outline" :aria-pressed="rawPressed" @click="toggleRaw">{{i code size-4 }} <span>Raw</span></button>
+          <button type="button" class="btn btn-md btn-neutral btn-outline" @click="download">{{i download size-4 }} <span class="hidden sm:inline">Download</span></button>
+          <button type="button" class="btn btn-md btn-primary btn-solid" @click="copy">
+            <span x-show="!copied">{{i copy size-4 }}</span><span x-show="copied" x-cloak>{{i check size-4 }}</span>
+            <span x-text="copyLabel">Copy text</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card card-glow overflow-hidden">
+        <div id="code" :class="codeClass" tabindex="0" role="region" aria-label="Paste content"><div class="code-inner"><pre id="code-gutter" class="code-gutter" aria-hidden="true"></pre><pre class="code-content"><code id="code-content"></code></pre></div></div>
+        <div class="editor-bar">
+          <span><span x-text="linesLabel"></span> · Created <time :datetime="createdISO" x-text="created"></time></span>
+          <button type="button" x-show="!burned" class="inline-flex items-center gap-1.5 font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" @click="clone">{{i copy-plus size-4 }} <span>New paste from this</span></button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>

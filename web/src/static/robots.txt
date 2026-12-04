@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Allow: /api/v1/openapi.json
+Disallow: /api/
+
+Sitemap: %%ORIGIN%%/sitemap.xml

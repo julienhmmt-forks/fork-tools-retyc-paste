@@ -1,0 +1,187 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+project_name: retyc-paste
+
+before:
+  hooks:
+    - sh -c 'cd web && bun install --frozen-lockfile && bun run build'
+    - go mod tidy
+
+report_sizes: true
+
+builds:
+  - id: retyc-paste
+    main: ./cmd/retyc-paste
+    binary: retyc-paste
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.Commit}}
+      - -X main.date={{.CommitDate}}
+    goos: [linux, freebsd, openbsd, netbsd]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - packaging/retyc-paste.service
+      - packaging/retyc-paste-purge.service
+      - packaging/retyc-paste-purge.timer
+      - packaging/retyc-paste.env
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - id: archives
+    artifacts: archive
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document"]
+    documents:
+      - "${artifact}.sbom.spdx.json"
+
+nfpms:
+  - id: packages
+    package_name: retyc-paste
+    ids: [retyc-paste]
+    formats: [deb, rpm]
+    maintainer: "Retyc <contact@retyc.com>"
+    vendor: Retyc
+    homepage: https://retyc.com/
+    license: AGPL-3.0-only
+    description: Minimal self-hosted pastebin with client-side encryption.
+    section: net
+    priority: optional
+    bindir: /usr/bin
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: packaging/retyc-paste.service
+        dst: /usr/lib/systemd/system/retyc-paste.service
+      - src: packaging/retyc-paste-purge.service
+        dst: /usr/lib/systemd/system/retyc-paste-purge.service
+      - src: packaging/retyc-paste-purge.timer
+        dst: /usr/lib/systemd/system/retyc-paste-purge.timer
+      - src: packaging/retyc-paste.env
+        dst: /etc/retyc-paste/retyc-paste.env
+        type: config|noreplace
+        file_info:
+          mode: 0640
+          owner: root
+          group: retyc-paste
+      - src: LICENSE
+        dst: /usr/share/doc/retyc-paste/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/retyc-paste/README.md
+    scripts:
+      preinstall: packaging/preinstall.sh
+      postinstall: packaging/postinstall.sh
+      preremove: packaging/preremove.sh
+      postremove: packaging/postremove.sh
+
+dockers_v2:
+  - id: image
+    ids: [retyc-paste]
+    images:
+      - ghcr.io/retyc/retyc-paste
+    tags:
+      - "{{ .Version }}"
+      # Prereleases (v1.3.0-rc.1) only get their exact version tag.
+      - "{{ if not .Prerelease }}{{ .Major }}.{{ .Minor }}{{ end }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    dockerfile: Dockerfile
+    extra_files:
+      - packaging/docker/data
+    platforms: [linux/amd64, linux/arm64]
+    sbom: true
+    flags:
+      - '--provenance={{ if .IsSnapshot }}false{{ else }}mode=max{{ end }}'
+    labels:
+      org.opencontainers.image.title: retyc-paste
+      org.opencontainers.image.description: Minimal self-hosted pastebin with client-side encryption
+      org.opencontainers.image.source: https://github.com/retyc/retyc-paste
+      org.opencontainers.image.url: https://retyc.com/
+      org.opencontainers.image.documentation: https://github.com/retyc/retyc-paste#readme
+      org.opencontainers.image.licenses: AGPL-3.0-only
+      org.opencontainers.image.vendor: Retyc
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    output: true
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
+
+docker_signs:
+  - id: images
+    cmd: cosign
+    artifacts: all
+    output: true
+    args:
+      - sign
+      - --yes
+      - ${artifact}@${digest}
+
+changelog:
+  sort: asc
+  use: github
+  groups:
+    - title: ":sparkles: Features"
+      regexp: '^.*?(:sparkles:|✨)\s'
+      order: 0
+    - title: ":lock: Security"
+      regexp: '^.*?(:lock:|🔒)\s'
+      order: 1
+    - title: ":bug: Fixes"
+      regexp: '^.*?(:bug:|:ambulance:|🐛|🚑)\s'
+      order: 2
+    - title: ":zap: Performance"
+      regexp: '^.*?(:zap:|⚡)\s'
+      order: 3
+    - title: ":recycle: Refactoring"
+      regexp: '^.*?(:recycle:|:art:|♻️|🎨)\s'
+      order: 4
+    - title: ":package: Build, CI and dependencies"
+      regexp: '^.*?(:construction_worker:|:package:|:arrow_up:|:arrow_down:|:pushpin:|:green_heart:|👷|📦|⬆️)\s'
+      order: 5
+    - title: ":memo: Documentation"
+      regexp: '^.*?(:memo:|📝)\s'
+      order: 6
+    - title: Others
+      order: 999
+  filters:
+    exclude:
+      - '^.*?(:white_check_mark:|:test_tube:|:bookmark:|:wrench:)\s'
+      - "Merge pull request"
+      - "Merge branch"
+
+release:
+  github:
+    owner: retyc
+    name: retyc-paste
+  prerelease: auto
+  footer: |
+    ## Verify
+    ```
+    cosign verify-blob --bundle checksums.txt.sigstore.json \
+      --certificate-identity-regexp 'https://github.com/retyc/retyc-paste/' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+    ```
+    Made by [Retyc](https://retyc.com/).

@@ -1,0 +1,40 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - gosec
+    - revive
+    - errorlint
+    - bodyclose
+    - noctx
+    - misspell
+    - gocritic
+    - perfsprint
+    - prealloc
+    - unconvert
+    - usestdlibvars
+  exclusions:
+    presets:
+      - comments
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck, prealloc]
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/retyc/retyc-paste
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

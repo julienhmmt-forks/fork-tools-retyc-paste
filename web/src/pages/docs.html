@@ -1,0 +1,179 @@
+<div class="container-ui py-10 sm:py-14">
+  <article class="prose mx-auto max-w-3xl">
+    <h1>Documentation</h1>
+    <p class="lead">Plug retyc-paste into your AI assistant, or share text from any terminal with one <code>curl</code> command: nothing to install. The official public instance is <a href="https://paste.retyc.com/">paste.retyc.com</a>; on a self-hosted instance, the examples below show its own address.</p>
+    <nav aria-label="On this page">
+      <ul>
+        <li><a href="#ai">Use it with your AI</a></li>
+        <li><a href="#curl">From the command line, no install</a></li>
+        <li><a href="#api">REST API reference</a></li>
+        <li><a href="#advanced">Advanced: end-to-end encryption</a></li>
+      </ul>
+    </nav>
+
+    <section id="ai" aria-labelledby="ai-title">
+      <h2 id="ai-title">Use it with your AI</h2>
+      <p>Add this server to your assistant as a remote MCP server (also called a custom connector). Then just ask, for example: <em>“put this log in a paste and give me the link”</em> or <em>“share this script as a link that expires in one hour and can be read only once”</em>. The assistant gets two tools: <code>create_paste</code> returns a share link, <code>get_paste</code> reads one.</p>
+      <p>The connector URL, with no sign-in and no API key:</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/mcp</code></pre></div>
+      <p>Pastes are stored encrypted and expire, but with this connector the server sees the text briefly while encrypting it. For text the server must never see, use the <a href="#advanced">end-to-end encrypted options</a>.</p>
+
+      <h3 id="ai-claude">Claude (claude.ai and Claude Desktop)</h3>
+      <ol>
+        <li>Open <strong>Customize</strong>, then <strong>Connectors</strong> (on Team and Enterprise plans, an owner adds it once in <strong>Organization settings → Connectors</strong>).</li>
+        <li>Click <strong>+ Add</strong>, then <strong>Add custom connector</strong>.</li>
+        <li>Name it <code>retyc-paste</code>, paste the connector URL above and click <strong>Continue</strong>.</li>
+        <li>For authentication, choose <strong>No sign in</strong>, then click <strong>Add</strong>.</li>
+        <li>In a chat, open the <strong>+</strong> menu, then <strong>Connectors</strong>, and turn retyc-paste on.</li>
+      </ol>
+      <p>Connectors added on claude.ai are also available in Claude Desktop.</p>
+
+      <h3 id="ai-chatgpt">ChatGPT</h3>
+      <ol>
+        <li>On ChatGPT for the web, open <strong>Plugins</strong>, click <strong>+</strong> and choose <strong>Add custom MCP server</strong>.</li>
+        <li>Name it <code>retyc-paste</code>, paste the connector URL above under <strong>Connection</strong>, and choose no authentication.</li>
+        <li>Confirm the warning about custom servers, create it, then enable it in your chat.</li>
+      </ol>
+      <p>Custom MCP servers depend on your ChatGPT plan and workspace settings (on business workspaces, an admin may have to add it). Menu names change often: look for “custom MCP server” or “connector”.</p>
+
+      <h3 id="ai-claude-code">Claude Code</h3>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>claude mcp add --transport http retyc-paste https://paste.retyc.com/mcp</code></pre></div>
+      <p>Add <code>--scope user</code> to make it available in all your projects.</p>
+
+      <h3 id="ai-cursor">Cursor</h3>
+      <p>Add this to <code>~/.cursor/mcp.json</code> (all projects) or <code>.cursor/mcp.json</code> (one project):</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>{
+  "mcpServers": {
+    "retyc-paste": {
+      "url": "https://paste.retyc.com/mcp"
+    }
+  }
+}</code></pre></div>
+
+      <h3 id="ai-vscode">VS Code (GitHub Copilot)</h3>
+      <p>Open the command palette, run the command to add an MCP server, choose <strong>HTTP</strong> and paste the connector URL. Or add it to a <code>.mcp.json</code> file at the root of your workspace:</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>{
+  "mcpServers": {
+    "retyc-paste": {
+      "type": "http",
+      "url": "https://paste.retyc.com/mcp"
+    }
+  }
+}</code></pre></div>
+
+      <h3 id="ai-other">Other assistants</h3>
+      <p>Any client that supports remote MCP servers over “streamable HTTP” works with the same URL and no authentication. If yours only runs local commands, see the <a href="#local-mcp">local MCP server</a>.</p>
+
+      <h3 id="ai-webmcp">In-browser AI agents (WebMCP)</h3>
+      <p><a href="https://webmachinelearning.github.io/webmcp/" rel="noopener">WebMCP</a> is a draft specification from the W3C Web Machine Learning Community Group: a web page offers tools to the AI agent built into the browser, with no connector to install. Every retyc-paste page offers them when the browser supports it:</p>
+      <ul>
+        <li><code>create_paste</code> (every page): shares text as a link, with an optional expiration, burn after reading and password. It returns the share link and a private delete token.</li>
+        <li><code>read_current_paste</code> (on a paste page): returns the text of the paste open in the tab. It never opens a burn-after-reading paste by itself: you click <strong>Reveal</strong> first, since reading it deletes it. For a password-protected paste, the agent asks you for the password.</li>
+      </ul>
+      <p>These tools run inside the page, so the text is encrypted and decrypted in your browser, exactly like when you use the page yourself: the server only stores ciphertext and never sees the key (zero-knowledge). That makes them the end-to-end encrypted way to use retyc-paste from an AI agent, with nothing to install.</p>
+      <p>WebMCP is experimental. As of December 2026 it is available in Chrome 149 and later and in Edge 150 and later through an origin trial, which the site operator opts into; ChatGPT Desktop can use it, Brave plans it for its Leo assistant, and Firefox and Safari have no implementation yet. To try it in Chrome on any instance, open <code>chrome://flags/#enable-webmcp-testing</code>, enable the flag, restart Chrome and open the page in a tab your browser agent can use.</p>
+    </section>
+
+    <section id="curl" aria-labelledby="curl-title">
+      <h2 id="curl-title">From the command line, no install</h2>
+      <p>Send a file as the request body: the answer is the share link.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl --data-binary @notes.txt https://paste.retyc.com/api/v1/pastes</code></pre></div>
+      <p>Pipe the output of any command, and pick the expiration (<code>5m</code>, <code>1h</code>, <code>1d</code>, <code>1w</code>, <code>1mo</code>) or burn after reading in the query string:</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>make test 2&gt;&amp;1 | curl --data-binary @- 'https://paste.retyc.com/api/v1/pastes?expires=1h&amp;burn=1'</code></pre></div>
+      <p>To protect it with a password, send it in a header (never in the URL): <code>-H 'X-Paste-Password: secret'</code>. The response also carries the <code>X-Delete-Token</code> and <code>X-Expires-At</code> headers (use <code>curl -i</code> to see them). Add <code>-H 'Accept: application/json'</code> to get a JSON response instead.</p>
+      <p>Prefer JSON in, JSON out:</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl -s https://paste.retyc.com/api/v1/pastes \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"hello world","expires_in":"1h","burn_after_reading":false}'
+# {"id":"AbC123xYz789","url":"https://paste.retyc.com/p/AbC123xYz789#&lt;key&gt;",
+#  "delete_token":"...","expires_at":"2026-12-05T10:00:00Z","server_encrypted":true}</code></pre></div>
+      <p>As with the AI connector, the server encrypts the text for you: convenient, but <strong>not zero-knowledge</strong>. The administrator can disable this mode (<code>allow_server_encryption</code>).</p>
+    </section>
+
+    <section id="api" aria-labelledby="api-title">
+      <h2 id="api-title">REST API reference</h2>
+      <p>The full machine-readable description is the <a href="/api/v1/openapi.json">OpenAPI document</a>. Errors are JSON, like <code>{"error":{"code":"not_found","message":"..."}}</code>, with a matching HTTP status. Rate limiting answers <code>429</code> with a <code>Retry-After</code> header. Browsers on other websites cannot create or delete pastes (<code>403 cross_origin</code>).</p>
+
+      <h3><span class="method">GET</span><code>/api/v1/config</code></h3>
+      <p>Server limits and allowed expirations.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl https://paste.retyc.com/api/v1/config
+# {"version":"1.0.0","max_size":1048576,"expirations":["5m","1h","1d","1w","1mo"],
+#  "default_expiration":"1d","allow_never":false,"allow_server_encryption":true}</code></pre></div>
+
+      <h3><span class="method">POST</span><code>/api/v1/pastes</code></h3>
+      <p>Create a paste. Three bodies are accepted:</p>
+      <ul>
+        <li><code>text/plain</code>: the raw text, encrypted by the server (see <a href="#curl">above</a>). Query parameters <code>expires</code> and <code>burn</code>, header <code>X-Paste-Password</code>. Answers the share link as plain text, or JSON with <code>Accept: application/json</code>.</li>
+        <li>JSON with <code>text</code>: encrypted by the server, with <code>expires_in</code>, <code>burn_after_reading</code> and an optional <code>password</code>.</li>
+        <li>JSON with <code>ciphertext</code>, <code>iv</code>, <code>salt</code>: encrypted by your client (<a href="#encrypted">format v1</a>), zero-knowledge.</li>
+      </ul>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl -s https://paste.retyc.com/api/v1/pastes \
+  -H 'Content-Type: application/json' \
+  -d '{"ciphertext":"&lt;b64u&gt;","iv":"&lt;b64u&gt;","salt":"&lt;b64u&gt;",
+       "password":false,"burn_after_reading":false,"expires_in":"1d"}'</code></pre></div>
+      <p><code>expires_in</code> must be one of the configured values (or <code>never</code> if allowed). <code>max_size</code> applies to the ciphertext or to the UTF-8 text. Success returns <code>201</code> with <code>id</code>, <code>url</code>, <code>delete_token</code> (returned once) and <code>expires_at</code> (<code>null</code> for never). With client-side encryption, <code>url</code> has no key: append <code>#&lt;key&gt;</code> yourself.</p>
+
+      <h3><span class="method">GET</span><code>/api/v1/pastes/{id}</code></h3>
+      <p>Fetch the encrypted paste. If it was created with <code>burn_after_reading</code>, this read deletes it: only one reader ever gets it. <code>GET /api/v1/pastes/{id}/meta</code> returns its flags without consuming it.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl https://paste.retyc.com/api/v1/pastes/AbC123xYz789
+# {"id":"AbC123xYz789","version":1,"ciphertext":"...","iv":"...","salt":"...",
+#  "password":false,"burn_after_reading":false,"created_at":"...","expires_at":"..."}</code></pre></div>
+
+      <h3><span class="method">DELETE</span><code>/api/v1/pastes/{id}</code></h3>
+      <p>Delete a paste with the token returned at creation. Answers <code>204</code>, or <code>404</code> if the paste is missing or the token is wrong.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl -X DELETE -H 'X-Delete-Token: &lt;delete_token&gt;' \
+  https://paste.retyc.com/api/v1/pastes/AbC123xYz789</code></pre></div>
+
+      <h3>Health</h3>
+      <p><code>GET /healthz</code> (liveness) and <code>GET /readyz</code> (storage reachable).</p>
+    </section>
+
+    <section id="advanced" aria-labelledby="advanced-title">
+      <h2 id="advanced-title">Advanced: end-to-end encryption</h2>
+      <p>The web page, the command-line client and the local MCP server encrypt on your machine, so the key in the link never reaches the server: even its operator cannot read your pastes. The price is installing the <code>retyc-paste</code> binary (or implementing the format yourself), which is why the AI connector and <code>curl</code> above let the server encrypt instead.</p>
+
+      <h3 id="local-mcp">Local MCP server</h3>
+      <p>Runs on your machine over stdio and exposes the same <code>create_paste</code> and <code>get_paste</code> tools, with the cryptography done locally. Add it to any client that runs local MCP servers:</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>{
+  "mcpServers": {
+    "retyc-paste": {
+      "command": "retyc-paste",
+      "args": ["mcp", "--server", "https://paste.retyc.com"]
+    }
+  }
+}</code></pre></div>
+
+      <h3 id="cli">Command line</h3>
+      <p>The binary that serves the site is also a client. Download it from the <a href="https://github.com/retyc/retyc-paste/releases" rel="noopener">releases page</a>.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code># create a paste from stdin and print its link
+echo "hello" | retyc-paste create --server https://paste.retyc.com
+
+# read a paste from its full share URL
+retyc-paste get 'https://paste.retyc.com/p/AbC123xYz789#&lt;key&gt;'
+
+# serve, purge expired pastes, run the MCP server, print the version
+retyc-paste serve
+retyc-paste purge
+retyc-paste mcp --server https://paste.retyc.com
+retyc-paste version</code></pre></div>
+      <p>Run <code>retyc-paste &lt;command&gt; -h</code> for all flags.</p>
+
+      <h3 id="encrypted">Client-side encryption (format v1)</h3>
+      <p>To keep the zero-knowledge guarantee in your own client, encrypt before upload. Compression is not byte-stable across implementations, so implementations are verified by <em>decrypting</em> shared test vectors.</p>
+      <table>
+        <caption class="sr-only">Format v1 parameters</caption>
+        <thead><tr><th scope="col">Item</th><th scope="col">Value</th></tr></thead>
+        <tbody>
+        <tr><td>Key <code>K</code></td><td>32 random bytes, in the link fragment as base64url without padding</td></tr>
+        <tr><td><code>salt</code> / <code>iv</code></td><td>16 / 12 random bytes, per paste</td></tr>
+        <tr><td>Password</td><td><code>P = PBKDF2-HMAC-SHA256(password, salt, 600000, 32)</code>; input key material is <code>K</code>, or <code>K ‖ P</code> with a password</td></tr>
+        <tr><td>Encryption key</td><td><code>HKDF-SHA256(ikm, salt, info="retyc-paste/v1/enc", 32)</code></td></tr>
+        <tr><td>Plaintext</td><td>UTF-8 text compressed with raw DEFLATE (no zlib or gzip header)</td></tr>
+        <tr><td>Cipher</td><td>AES-256-GCM, 16-byte tag appended to the ciphertext</td></tr>
+        <tr><td>AAD</td><td>ASCII <code>retyc-paste:v1:&lt;b&gt;:&lt;p&gt;</code>, with <code>b</code> = 1 if burn after reading and <code>p</code> = 1 if password, else 0</td></tr>
+        </tbody>
+      </table>
+      <p>Share URL: <code>https://paste.retyc.com/p/&lt;id&gt;#&lt;b64u(K)&gt;</code>. The full specification lives in <a href="https://github.com/retyc/retyc-paste/blob/main/docs/SPEC.md" rel="noopener">docs/SPEC.md</a>. Need to send files instead of text? Try <a href="https://retyc.com/" rel="noopener">Retyc</a>.</p>
+    </section>
+  </article>
+</div>

@@ -1,0 +1,3 @@
+[run]
+# Scripts with a `node` shebang (the Tailwind CLI) run on bun
+bun = true

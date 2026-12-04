@@ -1,0 +1,11 @@
+.git
+.github
+dist
+bin
+data
+node_modules
+web/node_modules
+web/dist
+coverage.*
+.env*
+docs

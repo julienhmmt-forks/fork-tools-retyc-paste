@@ -1,0 +1,364 @@
+@import 'tailwindcss';
+@import './app.css';
+@source '../';
+
+/* Design tokens and buttons reproduced from the Retyc website (retyc-website/assets/css); the page background is our own. */
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant light (&:where(.light, .light *));
+@theme static {
+  /* Neutral: slightly cool (hue of the primary), wider steps than Tailwind's neutral */
+  --color-neutral-50: #f9fafb;
+  --color-neutral-100: #f2f3f6;
+  --color-neutral-200: #e0e3e8;
+  --color-neutral-300: #caced4;
+  --color-neutral-400: #9a9ea7;
+  --color-neutral-500: #6f737c;
+  --color-neutral-600: #51555e;
+  --color-neutral-700: #3c4047;
+  --color-neutral-800: #25282e;
+  --color-neutral-900: #15171c;
+  --color-neutral-950: #080a0e;
+
+  --color-cornflower-blue-50: #f0f5fe;
+  --color-cornflower-blue-100: #dde8fc;
+  --color-cornflower-blue-200: #c2d8fb;
+  --color-cornflower-blue-300: #99c0f7;
+  --color-cornflower-blue-400: #619af1;
+  --color-cornflower-blue-500: #457bec;
+  --color-cornflower-blue-600: #305ee0;
+  --color-cornflower-blue-700: #274ace;
+  --color-cornflower-blue-800: #263da7;
+  --color-cornflower-blue-900: #243884;
+  --color-cornflower-blue-950: #1a2451;
+
+  --color-jacaranda-50: #f9e1f9;
+  --color-jacaranda-100: #f2bff2;
+  --color-jacaranda-200: #e684e6;
+  --color-jacaranda-300: #d945d9;
+  --color-jacaranda-400: #ae23ae;
+  --color-jacaranda-500: #6e166e;
+  --color-jacaranda-600: #310a31;
+  --color-jacaranda-700: #260826;
+  --color-jacaranda-800: #190519;
+  --color-jacaranda-900: #0d030d;
+  --color-jacaranda-950: #040104;
+}
+
+@theme inline {
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --color-primary-50: var(--color-cornflower-blue-50);
+  --color-primary-100: var(--color-cornflower-blue-100);
+  --color-primary-200: var(--color-cornflower-blue-200);
+  --color-primary-300: var(--color-cornflower-blue-300);
+  --color-primary-400: var(--color-cornflower-blue-400);
+  --color-primary-500: var(--color-cornflower-blue-500);
+  --color-primary-600: var(--color-cornflower-blue-600);
+  --color-primary-700: var(--color-cornflower-blue-700);
+  --color-primary-800: var(--color-cornflower-blue-800);
+  --color-primary-900: var(--color-cornflower-blue-900);
+  --color-primary-950: var(--color-cornflower-blue-950);
+
+  --color-secondary-50: var(--color-jacaranda-50);
+  --color-secondary-100: var(--color-jacaranda-100);
+  --color-secondary-200: var(--color-jacaranda-200);
+  --color-secondary-300: var(--color-jacaranda-300);
+  --color-secondary-400: var(--color-jacaranda-400);
+  --color-secondary-500: var(--color-jacaranda-500);
+  --color-secondary-600: var(--color-jacaranda-600);
+  --color-secondary-700: var(--color-jacaranda-700);
+  --color-secondary-800: var(--color-jacaranda-800);
+  --color-secondary-900: var(--color-jacaranda-900);
+  --color-secondary-950: var(--color-jacaranda-950);
+
+  --color-primary: var(--ui-primary);
+  --color-secondary: var(--ui-secondary);
+  --color-success: var(--ui-success);
+  --color-info: var(--ui-info);
+  --color-warning: var(--ui-warning);
+  --color-error: var(--ui-error);
+
+  --radius-xs: calc(var(--ui-radius) * 0.5);
+  --radius-sm: var(--ui-radius);
+  --radius-md: calc(var(--ui-radius) * 1.5);
+  --radius-lg: calc(var(--ui-radius) * 2);
+  --radius-xl: calc(var(--ui-radius) * 3);
+  --radius-2xl: calc(var(--ui-radius) * 4);
+  --radius-3xl: calc(var(--ui-radius) * 6);
+
+  --text-color-dimmed: var(--ui-text-dimmed);
+  --text-color-muted: var(--ui-text-muted);
+  --text-color-toned: var(--ui-text-toned);
+  --text-color-default: var(--ui-text);
+  --text-color-highlighted: var(--ui-text-highlighted);
+  --text-color-inverted: var(--ui-text-inverted);
+  --background-color-page: var(--ui-bg-page);
+  --background-color-default: var(--ui-bg);
+  --background-color-muted: var(--ui-bg-muted);
+  --background-color-elevated: var(--ui-bg-elevated);
+  --background-color-accented: var(--ui-bg-accented);
+  --background-color-inverted: var(--ui-bg-inverted);
+  --border-color-default: var(--ui-border);
+  --border-color-muted: var(--ui-border-muted);
+  --border-color-accented: var(--ui-border-accented);
+  --border-color-inverted: var(--ui-border-inverted);
+  --ring-color-default: var(--ui-border);
+  --ring-color-muted: var(--ui-border-muted);
+  --ring-color-accented: var(--ui-border-accented);
+  --ring-color-inverted: var(--ui-border-inverted);
+  --divide-color-default: var(--ui-border);
+  --divide-color-muted: var(--ui-border-muted);
+  --divide-color-accented: var(--ui-border-accented);
+  --outline-color-default: var(--ui-border);
+  --outline-color-accented: var(--ui-border-accented);
+  --outline-color-inverted: var(--ui-border-inverted);
+}
+
+@layer theme {
+  :root {
+    --ui-header-height: 4rem;
+    --ui-radius: 0.25rem;
+    --ui-container: 80rem;
+
+    --ui-primary: var(--color-primary-600); /* 600 in light mode: WCAG AA contrast (500 is 3.9:1 on white) */
+    --ui-secondary: var(--color-secondary-500);
+    --ui-success: var(--color-green-500);
+    --ui-info: var(--color-blue-500);
+    --ui-warning: var(--color-orange-500);
+    --ui-error: var(--color-red-500);
+
+    /* Text colors of the Nuxt site (theme.css overrides @nuxt/ui defaults) */
+    --ui-text-dimmed: var(--color-neutral-500);
+    --ui-text-muted: var(--color-neutral-600);
+    --ui-text-toned: var(--color-neutral-700);
+    --ui-text: var(--color-neutral-800);
+    --ui-text-highlighted: var(--color-neutral-950);
+    --ui-text-inverted: white;
+
+    /* Tinted page behind white surfaces (cards, header, editor): avoids an all-white screen. */
+    --ui-bg-page: color-mix(in srgb, var(--color-primary-100) 35%, var(--color-neutral-100));
+    --ui-bg: #fff;
+    --ui-bg-muted: var(--color-neutral-50);
+    --ui-bg-elevated: var(--color-neutral-100);
+    --ui-bg-accented: var(--color-neutral-200);
+    --ui-bg-inverted: var(--color-neutral-900);
+    --ui-border: var(--color-neutral-200);
+    --ui-border-muted: var(--color-neutral-200);
+    --ui-border-accented: var(--color-neutral-300);
+    --ui-border-inverted: var(--color-neutral-900);
+
+    --proconnect: #000091;
+  }
+
+  .dark {
+    --ui-primary: var(--color-primary-400);
+    --ui-secondary: var(--color-secondary-400);
+    --ui-success: var(--color-green-400);
+    --ui-info: var(--color-blue-400);
+    --ui-warning: var(--color-orange-400);
+    --ui-error: var(--color-red-400);
+
+    --ui-text-dimmed: var(--color-neutral-400);
+    --ui-text-muted: var(--color-neutral-300);
+    --ui-text-toned: var(--color-neutral-200);
+    --ui-text: var(--color-neutral-100);
+    --ui-text-highlighted: var(--color-neutral-50);
+    --ui-text-inverted: var(--color-neutral-900);
+
+    --ui-bg-page: var(--color-neutral-950);
+    --ui-bg: #0f1116; /* surfaces one step above the page */
+    --ui-bg-muted: var(--color-neutral-900);
+    --ui-bg-elevated: var(--color-neutral-800);
+    --ui-bg-accented: var(--color-neutral-700);
+    --ui-bg-inverted: #fff;
+    --ui-border: var(--color-neutral-800);
+    --ui-border-muted: var(--color-neutral-800);
+    --ui-border-accented: var(--color-neutral-700);
+    --ui-border-inverted: #fff;
+  }
+}
+
+@theme inline {
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+@layer base {
+  @font-face {
+    font-family: 'DM Sans';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 400;
+    src: url('/assets/fonts/dm-sans-400.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: 'DM Sans';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 500;
+    src: url('/assets/fonts/dm-sans-500.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: 'DM Sans';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 700;
+    src: url('/assets/fonts/dm-sans-700.woff2') format('woff2');
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply flex min-h-screen flex-col bg-page font-sans text-default;
+  }
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+  [x-cloak] {
+    display: none !important;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-primary-400) 35%, transparent);
+  }
+}
+
+@utility container-ui {
+  @apply mx-auto w-full max-w-(--ui-container) px-4 sm:px-6 lg:px-8;
+}
+@utility accented {
+  @apply bg-linear-to-r from-primary-400 via-primary-600 to-primary-400 bg-clip-text text-transparent;
+  .dark & {
+    @apply from-primary-200 via-primary-500 to-primary-300;
+  }
+}
+
+/* Brand gradient behind the content: soft blue with a sky-blue hint in light mode, deep
+   night blue with a hint of the jacaranda secondary in dark mode. Cards stay plain surfaces on top of it. */
+:root {
+  --band-bg: #131a36;
+  --band-bg-deep: #0b0f22;
+}
+main {
+  flex: 1;
+  background:
+    radial-gradient(ellipse 900px 520px at 8% 0%, color-mix(in srgb, var(--color-primary-200) 70%, transparent), transparent 70%),
+    radial-gradient(ellipse 760px 520px at 92% 0%, color-mix(in srgb, var(--color-sky-200) 55%, transparent), transparent 70%),
+    radial-gradient(ellipse 1000px 700px at 75% 100%, color-mix(in srgb, var(--color-primary-100) 80%, transparent), transparent 70%),
+    linear-gradient(180deg, #eef2fd 0%, #f4f7fc 100%);
+}
+.dark main {
+  background:
+    radial-gradient(ellipse 900px 520px at 8% 0%, color-mix(in srgb, var(--color-primary-600) 45%, transparent), transparent 70%),
+    radial-gradient(ellipse 760px 520px at 92% 0%, color-mix(in srgb, var(--color-secondary-400) 26%, transparent), transparent 70%),
+    radial-gradient(ellipse 1000px 700px at 75% 100%, color-mix(in srgb, var(--color-primary-700) 22%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--band-bg) 0%, var(--band-bg-deep) 100%);
+}
+/* Buttons (Nuxt UI UButton look): class="btn btn-<size> btn-<color> btn-<variant>" */
+@layer components {
+  .btn {
+    @apply inline-flex cursor-pointer items-center rounded-md font-medium whitespace-nowrap transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50;
+  }
+  /* Icons keep their size next to the label */
+  .btn svg {
+    @apply flex-none;
+  }
+
+  /* ---------- Sizes ---------- */
+  .btn-xs {
+    @apply gap-1 px-2 py-1 text-xs;
+  }
+  .btn-sm {
+    @apply gap-1.5 px-2.5 py-1.5 text-xs;
+  }
+  .btn-md {
+    @apply gap-1.5 px-2.5 py-1.5 text-sm;
+  }
+  .btn-lg {
+    @apply gap-2 px-3 py-2 text-sm;
+  }
+  .btn-xl {
+    @apply gap-2 px-3 py-2 text-base;
+  }
+
+  /* Icon only: same padding on every side */
+  .btn-square:is(.btn-xs) {
+    @apply p-1;
+  }
+  .btn-square:is(.btn-sm, .btn-md) {
+    @apply p-1.5;
+  }
+  .btn-square:is(.btn-lg, .btn-xl) {
+    @apply p-2;
+  }
+
+  /* Full width */
+  .btn-block {
+    @apply w-full justify-center;
+  }
+
+  /* ---------- Colors ---------- */
+  .btn-primary {
+    --btn: var(--ui-primary);
+  }
+  .btn-secondary {
+    --btn: var(--ui-secondary);
+  }
+  .btn-success {
+    --btn: var(--ui-success);
+  }
+  .btn-info {
+    --btn: var(--ui-info);
+  }
+  .btn-warning {
+    --btn: var(--ui-warning);
+  }
+  .btn-error {
+    --btn: var(--ui-error);
+  }
+
+  /* ---------- Variants ---------- */
+  .btn-solid {
+    @apply bg-(color:--btn) text-inverted hover:bg-(color:--btn)/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--btn);
+  }
+  .btn-outline {
+    @apply text-(color:--btn) ring ring-(color:--btn)/50 ring-inset hover:bg-(color:--btn)/10 focus-visible:ring-2 focus-visible:ring-(color:--btn);
+  }
+  .btn-soft {
+    @apply bg-(color:--btn)/10 text-(color:--btn) hover:bg-(color:--btn)/15 focus-visible:outline-2 focus-visible:outline-(color:--btn);
+  }
+  .btn-subtle {
+    @apply bg-(color:--btn)/10 text-(color:--btn) ring ring-(color:--btn)/25 ring-inset hover:bg-(color:--btn)/15 focus-visible:ring-2 focus-visible:ring-(color:--btn);
+  }
+  .btn-ghost {
+    @apply text-(color:--btn) hover:bg-(color:--btn)/10 focus-visible:ring-2 focus-visible:ring-(color:--btn) focus-visible:ring-inset;
+  }
+  .btn-link {
+    @apply text-(color:--btn) hover:text-(color:--btn)/75 focus-visible:ring-2 focus-visible:ring-(color:--btn) focus-visible:ring-inset;
+  }
+
+  /* ---------- Neutral (more specific: overrides the variant above) ---------- */
+  .btn-neutral.btn-solid {
+    @apply bg-inverted text-inverted hover:bg-inverted/90 focus-visible:outline-inverted;
+  }
+  .btn-neutral.btn-outline {
+    @apply bg-default text-default ring-accented hover:bg-elevated focus-visible:ring-inverted;
+  }
+  .btn-neutral.btn-soft {
+    @apply bg-elevated text-default hover:bg-accented/75 focus-visible:outline-inverted;
+  }
+  .btn-neutral.btn-subtle {
+    @apply bg-elevated text-default ring-accented hover:bg-accented/75 focus-visible:ring-inverted;
+  }
+  .btn-neutral.btn-ghost {
+    @apply text-default hover:bg-elevated focus-visible:ring-inverted;
+  }
+  .btn-neutral.btn-link {
+    @apply text-muted hover:text-default focus-visible:ring-inverted;
+  }
+}

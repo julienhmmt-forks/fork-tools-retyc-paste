@@ -1,0 +1,252 @@
+# retyc-paste — Specification v1
+
+Single source of truth shared by the backend, the frontend, the CLI and the MCP server.
+Any change here is a protocol change: bump the version.
+
+## 1. Principles
+
+- Zero-knowledge by default: the browser, the CLI and the local MCP server (stdio) encrypt
+  before upload. The key lives only in the URL fragment (`#...`), never sent to the server.
+- Hybrid mode: the REST API (and the hosted MCP endpoint) may also accept plaintext and
+  encrypt it server-side (`allow_server_encryption`, default `true`). The stored format is
+  identical, so the browser decrypts both the same way. Server-side encrypted pastes are
+  **not** zero-knowledge; the docs and the API response say so.
+- No accounts, no file upload, text only.
+
+## 2. Crypto format v1
+
+Notation: `b64u` = base64url without padding (RFC 4648 §5).
+
+| Item | Value |
+|---|---|
+| Paste key `K` | 32 random bytes, carried in the fragment as `b64u(K)` (43 chars) |
+| `salt` | 16 random bytes, per paste |
+| `iv` | 12 random bytes, per paste |
+| Password KDF | `P = PBKDF2-HMAC-SHA256(password_utf8, salt, 600000 iterations, 32 bytes)` |
+| `ikm` | `K` without password, `K ‖ P` with password |
+| Encryption key | `EK = HKDF-SHA256(ikm, salt, info = "retyc-paste/v1/enc", 32 bytes)` |
+| AAD | ASCII `retyc-paste:v1:<b>:<p>` where `<b>` = `1` if burn after reading else `0`, `<p>` = `1` if password else `0` |
+| Plaintext | UTF-8 text compressed with raw DEFLATE (RFC 1951, no zlib/gzip header) |
+| Cipher | AES-256-GCM, 16-byte tag appended to the ciphertext (WebCrypto / Go `Seal` layout) |
+
+The AAD binds the `burn_after_reading` and `password` flags: a server that flips them makes
+decryption fail. Clients must rebuild the AAD from the flags returned by the server.
+
+Browser: `CompressionStream("deflate-raw")`, `crypto.subtle` (PBKDF2, HKDF, AES-GCM).
+Go: `compress/flate`, `golang.org/x/crypto/{pbkdf2,hkdf}` or stdlib equivalents, `crypto/aes` + `crypto/cipher`.
+
+Test vectors: `internal/crypto/testdata/vectors.json` (fixed K/salt/iv, with and without
+password, burn on/off). Every implementation must decrypt all of them. Compression output is
+not byte-stable across implementations, so vectors are checked by **decrypting**, and each
+implementation also round-trips its own encryption.
+
+Share URL: `<base>/p/<id>#<b64u(K)>`. Clients that hold the key (browser, CLI, local MCP)
+build it from **their own** base URL (`location.origin`, `--server`) and the returned `id`,
+never by appending the key to a server-supplied URL.
+
+## 3. Identifiers and tokens
+
+- Paste id: 12 chars from `[0-9A-Za-z]` (crypto/rand, rejection sampling, ~71 bits).
+- Delete token: 32 random bytes, `b64u`, returned once at creation. Stored as
+  `SHA-256(token)` hex; compared in constant time.
+
+## 4. REST API (`/api/v1`)
+
+Bodies are JSON, except the raw text create below. Errors (always JSON):
+`{"error": {"code": "<snake_case>", "message": "<text>"}}` with a proper HTTP status (400, 403,
+404, 405, 413, 415, 429, 500). 429 sets `Retry-After`.
+
+Unsafe methods (`POST`, `DELETE`, and `/mcp`) are wrapped with Go's
+`http.CrossOriginProtection`: a browser request flagged cross-site by `Sec-Fetch-Site` (or,
+without it, an `Origin` that does not match `Host`) gets 403 `cross_origin`. Same-origin pages
+and non-browser clients (curl, AI tools, server-to-server MCP connectors), which send neither
+header, pass. This matters because a `text/plain` POST is a CORS "simple request".
+
+### `GET /api/v1/config`
+```json
+{"version":"1.0.0","max_size":1048576,"expirations":["5m","1h","1d","1w","1mo"],
+ "default_expiration":"1d","allow_never":false,"allow_server_encryption":true}
+```
+
+### `POST /api/v1/pastes`
+Client-encrypted body:
+```json
+{"ciphertext":"<b64u>","iv":"<b64u>","salt":"<b64u>","password":false,
+ "burn_after_reading":false,"expires_in":"1d"}
+```
+Plaintext body (server-side encryption, only if enabled; detected by the `text` field):
+```json
+{"text":"hello","password":"optional","burn_after_reading":false,"expires_in":"1d"}
+```
+`expires_in` must be one of the configured expirations (or `"never"` if allowed); omitted =
+default. `max_size` applies to the decoded ciphertext (encrypted mode) or to the UTF-8 text
+(plaintext mode). 201 response:
+```json
+{"id":"AbC123xYz789","url":"https://host/p/AbC123xYz789","delete_token":"<b64u>",
+ "expires_at":"2026-12-05T10:00:00Z","server_encrypted":false}
+```
+`url` is built from `PUBLIC_URL` (required in production; without it the request `Host` is
+used and a warning is logged at startup). With server-side encryption `url` includes `#<key>`
+and `server_encrypted` is `true`.
+`expires_at` is `null` for never.
+
+Raw text body (`Content-Type: text/plain`, any `charset` parameter; server-side encryption,
+403 `server_encryption_disabled` if off). A missing Content-Type and
+`application/x-www-form-urlencoded` (curl's default for `--data-binary`) are treated the same:
+the body is never form-decoded. The body is the text itself: valid UTF-8 (else 400
+`invalid_text`), at most `max_size` bytes (413 `too_large`), not empty. Options:
+- query `expires`: same values as `expires_in`;
+- query `burn`: `1`/`true` (or `0`/`false`);
+- header `X-Paste-Password`: optional password. A `password` query parameter is refused (400):
+  query strings end up in proxy logs. Unknown query parameters are refused (400).
+
+If `Accept` ranks `application/json` above `text/plain`, the 201 response is the JSON above.
+Otherwise (ties included, e.g. curl's `*/*`) it is `text/plain; charset=utf-8` whose body is
+the share URL (with `#<key>`) followed by `\n`, with headers `X-Delete-Token` and
+`X-Expires-At` (RFC 3339 UTC, or `never`). No `Location` header: the URL is useless without its
+fragment, and a fragment in a header only leaks into logs.
+```sh
+curl --data-binary @notes.txt 'https://paste.retyc.com/api/v1/pastes?expires=1h&burn=1'
+```
+
+### `GET /api/v1/pastes/{id}`
+```json
+{"id":"...","version":1,"ciphertext":"<b64u>","iv":"<b64u>","salt":"<b64u>","password":false,
+ "burn_after_reading":false,"created_at":"...","expires_at":"..."}
+```
+404 `not_found` if missing or expired (expired pastes are deleted lazily). If
+`burn_after_reading` is true, the paste is deleted atomically by this read: only one reader
+ever gets it. Responses carry `Cache-Control: no-store`. `HEAD` is not allowed (405): only
+an explicit `GET` may consume a paste.
+
+### `GET /api/v1/pastes/{id}/meta`
+Never consumes the paste. Lets clients ask for user intent before burning it (link scanners
+and previews must not burn pastes).
+```json
+{"id":"...","version":1,"password":false,"burn_after_reading":true,
+ "created_at":"...","expires_at":"..."}
+```
+404 `not_found` as above. Rate-limited with the read bucket.
+
+### `DELETE /api/v1/pastes/{id}`
+Header `X-Delete-Token: <token>`. 204 on success, 404 if missing or token invalid (no oracle).
+
+### Other endpoints
+- `GET /healthz` (liveness), `GET /readyz` (storage reachable).
+- `/mcp`: hosted MCP server (streamable HTTP), see §7.
+- Front: `/`, `/p/{id}`, `/about`, `/docs` (API + MCP docs), static assets under `/assets/`.
+  Root files: `/robots.txt`, `/llms.txt`, `/sitemap.xml` (only with `PUBLIC_URL`), icons and
+  `/site.webmanifest`. Absolute URLs in pages (canonical, Open Graph, JSON-LD) and in the sitemap
+  use `PUBLIC_URL`; without it they are root-relative.
+- Paste pages are never indexed: `/p/{id}` responses (404 included) carry
+  `X-Robots-Tag: noindex, nofollow, noarchive` (plus the same `<meta name="robots">`), and
+  `robots.txt` does not disallow `/p/`, so crawlers can fetch the page and see that rule.
+
+## 5. Storage
+
+```go
+type Paste struct {
+    ID              string     `json:"id"`
+    Version         int        `json:"version"`
+    Ciphertext      []byte     `json:"ciphertext"`
+    IV              []byte     `json:"iv"`
+    Salt            []byte     `json:"salt"`
+    Password        bool       `json:"password"`
+    BurnAfterRead   bool       `json:"burn_after_reading"`
+    CreatedAt       time.Time  `json:"created_at"`
+    ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+    DeleteTokenHash string     `json:"delete_token_hash"`
+}
+
+type Store interface {
+    Create(ctx context.Context, p *Paste) error            // ErrExists if id taken
+    Get(ctx context.Context, id string) (*Paste, error)    // ErrNotFound
+    Take(ctx context.Context, id string) (*Paste, error)   // atomic get+delete (burn)
+    Delete(ctx context.Context, id string) error           // ErrNotFound
+    Purge(ctx context.Context, now time.Time) (int, error) // remove expired, return count
+    Ping(ctx context.Context) error
+}
+```
+
+- `local`: one file per paste in a directory sharded by the first 2 id chars, written via
+  temp file + `rename`. Each file starts with a one-line header `#expires=<RFC3339 UTC>` or
+  `#expires=never`, then the JSON, so `Purge` reads only the header. `Take` opens the file,
+  claims it by renaming it to a unique tombstone (rename is atomic: only one caller wins),
+  refreshes the tombstone mtime, then reads from the open descriptor. `Purge` removes
+  leftover tombstones and temp files older than 1h.
+- `s3`: any S3-compatible endpoint (AWS, RustFS, Garage, Ceph, Scaleway, OVH...). Object
+  `pastes/<id>.json`, plus an empty index object `expiry/<YYYYMMDDHH>/<id>` written **before**
+  the paste, so `Purge` only lists past hour buckets and never misses a paste. `Take` writes
+  a claim object with `If-None-Match: *` (one winner), then deletes the paste with
+  `If-Match: <etag>`, detached from the request context and retried; the paste is returned
+  only once deleted. `Purge` deletes the paste behind a claim older than 1h, so a claimed
+  paste never becomes readable again. Providers that ignore conditional requests degrade to
+  best effort. Recommend an S3 lifecycle rule as a safety net.
+
+## 6. Limits, expiration, purge
+
+- Rate limiting: token bucket per client IP, separate buckets for create and read,
+  configurable rate and burst; IPv6 grouped by /64. Client IP from `X-Forwarded-For` /
+  `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list). Idle buckets evicted.
+- Expired pastes are never served (checked on read) and removed by a background purge every
+  `purge_interval` (default 10m, `0` disables) and by `retyc-paste purge` (for cron/systemd timers).
+
+## 7. MCP
+
+- Hosted: `/mcp` (streamable HTTP, stateless, JSON responses, no authentication), enabled by
+  config. Meant to be added as a remote/custom connector by URL (`<PUBLIC_URL>/mcp`). Tools:
+  `create_paste` (server-side encryption: requires `allow_server_encryption`), `get_paste`
+  (takes a full share URL; the server decrypts, so the key reaches the server: documented).
+  Rate-limited like the API. Only `POST` is served (`GET` 405: no server-initiated stream), no
+  CORS (connectors call it from their servers), cross-site browser requests 403 (§4).
+- The initialize result carries `instructions`; tools carry annotations (`create_paste`:
+  not read-only, not destructive, open world; `get_paste`: destructive, since it consumes
+  burn-after-reading pastes). The `create_paste` text result starts with the share URL; the
+  hosted server lists its actual expirations in the tool description.
+- Local: `retyc-paste mcp --server https://paste.retyc.com` (stdio). Same tools, but crypto
+  runs locally: zero-knowledge. Uses `pkg/client`.
+- SDK: `github.com/modelcontextprotocol/go-sdk`.
+
+## 8. Configuration
+
+Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form):
+`LISTEN` (`:8080`), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
+`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
+`S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (1 MiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
+`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (e.g. `10/m`), `RATE_CREATE_BURST`,
+`RATE_READ` (`120/m`), `RATE_READ_BURST`, `RATE_MCP` (`10/m`), `RATE_MCP_BURST`,
+`TRUSTED_PROXIES`, `PURGE_INTERVAL`, `MCP_ENABLED`, `MCP_MAX_CONCURRENT` (`4`),
+`WEBMCP_ORIGIN_TRIAL`, `CSP`, `HEAD_SCRIPT`, `HEAD_SCRIPT_ATTRS`, `LOG_LEVEL`, `LOG_FORMAT` (`text`|`json`). `PUBLIC_URL` is an origin (no path).
+`WEBMCP_ORIGIN_TRIAL` is a comma-separated list of browser Origin Trial tokens (base64), each
+sent as an `Origin-Trial` response header on HTML pages, to enable WebMCP (§10) in browsers
+that gate it behind a trial.
+`CSP` replaces the whole `Content-Security-Policy` header sent on every response (default:
+`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
+connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`). It must not be empty nor contain control characters.
+`HEAD_SCRIPT` is the absolute http(s) URL of an external script added once at startup, as
+`<script defer src="…">`, before `</head>` of every HTML page (paste page included); empty disables
+it. `HEAD_SCRIPT_ATTRS` adds comma-separated `name=value` attributes to that tag (`data-*`,
+`integrity`, `crossorigin` only; values are HTML-escaped). The script origin must also be allowed
+in `CSP`. Such a script runs in the page and can read the key in the URL fragment and the
+decrypted text: only point it at an origin you trust.
+`S3_SECRET_KEY` is read from env or YAML only, never from a flag.
+
+## 9. Binary
+
+`retyc-paste` subcommands: `serve`, `purge`, `mcp`, `create` (read stdin, print URL),
+`get <url>`, `version`. Stdlib only for CLI parsing (`flag`), `log/slog` for logs.
+
+## 10. Frontend
+
+bun only (never Node/npm), Tailwind v4, Alpine.js CSP build, DM Sans, lucide icons; look and
+tokens taken from `~/dev/RETYC/retyc-website`. Built into `web/dist`, embedded with
+`go:embed` (package `web`, `web.Dist`). Strict CSP (no inline script/style, no eval).
+Footer and about page link to https://retyc.com/ (backlinks, no `nofollow`).
+
+WebMCP ([W3C WebML CG draft](https://webmachinelearning.github.io/webmcp/)): when
+`document.modelContext` exists, every page registers `create_paste` (`text`, `expires_in`,
+`burn_after_reading`, `password`; encrypts in the page with format v1 and returns `url`,
+`expires_at`, `delete_token`, `zero_knowledge: true`) and, on `/p/{id}#key`,
+`read_current_paste` (`password`; returns the decrypted text, capped at 256 KiB). The tools
+never consume a burn-after-reading paste: the user must click Reveal. Errors are returned in
+the result (`error` / `status`), not as rejections. Tools are unregistered on `pagehide`.

@@ -1,0 +1,61 @@
+<div class="container-ui py-10 sm:py-14">
+  <article class="prose mx-auto max-w-3xl">
+    <h1>About retyc-paste</h1>
+    <p class="lead">A modern, zero-knowledge pastebin. Write some text, get a link, and nobody but the people with that link, not even the server, can read it. Use the official public instance at <a href="https://paste.retyc.com/">paste.retyc.com</a>, or host your own.</p>
+
+    <section id="how" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <p>Everything sensitive happens in your browser, with the standard Web Crypto API. The server only ever stores an opaque encrypted blob.</p>
+    <figure>
+      <ol class="flow">
+        <li><strong>1. Compress</strong>Your text is compressed with raw DEFLATE.</li>
+        <li><strong>2. Derive</strong>A random 256-bit key (plus an optional password through PBKDF2, 600,000 rounds) goes through HKDF-SHA-256.</li>
+        <li><strong>3. Encrypt</strong>AES-256-GCM seals the data. The options (burn, password) are authenticated too.</li>
+        <li><strong>4. Share</strong>The ciphertext is uploaded. The key lives in the link after the <code>#</code>.</li>
+      </ol>
+      <figcaption class="sr-only">The four steps run in your browser before anything is sent to the server.</figcaption>
+    </figure>
+    <p>The part of a URL after <code>#</code> (the fragment) is never sent to a server by browsers. That is why the key stays with you and the people you share the link with. If you add a password, it is mixed into the key derivation: the link alone is not enough.</p>
+    <ul>
+      <li><strong>Burn after reading:</strong> the server deletes the paste atomically on the first read, so only one reader ever gets it.</li>
+      <li><strong>Expiration:</strong> pastes are removed automatically, and an expired paste is never served.</li>
+      <li><strong>No accounts, no tracking, no third-party requests.</strong> Fonts, icons and scripts are all served from the same origin under a strict Content Security Policy.</li>
+      <li><strong>Open format:</strong> the <a href="https://github.com/retyc/retyc-paste/blob/main/docs/SPEC.md" rel="noopener">specification</a> is public, so you can verify it or write your own client.</li>
+    </ul>
+    </section>
+
+    <section id="limits" aria-labelledby="limits-title">
+    <h2 id="limits-title">What it does not protect against</h2>
+    <p>Anyone who has the full link can read the paste, so share it over a channel you trust. A malicious server could in theory serve modified JavaScript: if that matters to you, self-host it or use the <a href="/docs">CLI</a>, which runs the same cryptography locally. Pastes created through the API in plaintext mode are encrypted by the server and are <em>not</em> zero-knowledge.</p>
+    </section>
+
+    <section id="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">Frequently asked questions</h2>
+    <h3>Is it really zero-knowledge?</h3>
+    <p>Yes for pastes created in the web page, with the command-line client or with the local MCP server: the text is encrypted on your device and the key stays in the part of the link after <code>#</code>, which browsers never send to the server. The server only stores ciphertext.</p>
+    <h3>Why does the MCP connector see my text?</h3>
+    <p>An AI assistant sends the text to the hosted <code>/mcp</code> endpoint, which encrypts it for the assistant. The paste is stored encrypted, but the server sees the text briefly while encrypting it. For text the server must never see, use the local MCP server or the command-line client, which encrypt on your machine.</p>
+    <h3>How long are pastes kept?</h3>
+    <p>Until they expire. With the default settings you choose from 5 minutes to 1 month (1 day if you do not pick one); each instance can change this list. Expired pastes are never served and are deleted automatically. A burn-after-reading paste is deleted as soon as it is read once.</p>
+    <h3>Can I self-host it?</h3>
+    <p>Yes. retyc-paste is open source and ships as a single Go binary or container image, with local or S3-compatible storage. See <a href="#self-hosting">self-hosting</a> below.</p>
+    <h3>Is it free?</h3>
+    <p>Yes. The public instance at paste.retyc.com is free to use, with no account and no ads, and the source code is available under the AGPL-3.0 license.</p>
+    </section>
+
+    <section id="retyc" aria-labelledby="retyc-title">
+    <h2 id="retyc-title">Why Retyc</h2>
+    <p>retyc-paste is built by <a href="https://retyc.com/" rel="noopener">Retyc</a>, a European platform for secure, end-to-end encrypted file transfer. Text is only half of the story: when you need to send documents, archives or large files with the same level of privacy, use <a href="https://retyc.com/" rel="noopener">Retyc secure file transfer</a>. Learn more about <a href="https://retyc.com/" rel="noopener">our approach to privacy</a> on the Retyc website.</p>
+    </section>
+
+    <section id="self-hosting" aria-labelledby="self-hosting-title">
+    <h2 id="self-hosting-title">Self-hosting</h2>
+    <p>retyc-paste is a single static Go binary with the interface embedded. Storage can be a local directory or any S3-compatible bucket, and everything is configured through flags, environment variables or a YAML file.</p>
+    <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>RETYC_PASTE_PUBLIC_URL=https://paste.example.com \
+RETYC_PASTE_STORAGE=local \
+RETYC_PASTE_DATA_DIR=./data \
+retyc-paste serve</code></pre></div>
+    <p>Source code, issues and releases are on <a href="https://github.com/retyc/retyc-paste" rel="noopener">GitHub</a>. See also the <a href="/docs">API documentation</a>.</p>
+    </section>
+  </article>
+</div>

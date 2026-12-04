@@ -1,0 +1,13 @@
+[Unit]
+Description=retyc-paste - periodic purge of expired pastes
+# Not enabled by default: the server purges itself (RETYC_PASTE_PURGE_INTERVAL).
+# Enable only for external purge setups: set RETYC_PASTE_PURGE_INTERVAL=0 and
+#   systemctl enable --now retyc-paste-purge.timer
+
+[Timer]
+OnCalendar=*:0/10
+RandomizedDelaySec=30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

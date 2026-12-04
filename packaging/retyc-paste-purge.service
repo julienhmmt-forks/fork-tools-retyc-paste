@@ -1,0 +1,30 @@
+[Unit]
+Description=retyc-paste - purge expired pastes
+Documentation=https://github.com/retyc/retyc-paste
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=retyc-paste
+Group=retyc-paste
+EnvironmentFile=-/etc/retyc-paste/retyc-paste.env
+Environment=RETYC_PASTE_DATA_DIR=/var/lib/retyc-paste
+ExecStart=/usr/bin/retyc-paste purge
+StateDirectory=retyc-paste
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=

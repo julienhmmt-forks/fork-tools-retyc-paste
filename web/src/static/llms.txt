@@ -1,0 +1,30 @@
+# retyc-paste
+
+> Encrypted, expiring pastebin. Share text, code or logs as a link: from an AI assistant (MCP), from any terminal with curl, or from the web page. Pastes are stored encrypted and expire automatically.
+
+The official public instance is https://paste.retyc.com (nothing to install). retyc-paste can also be self-hosted: on another instance, use that server's origin instead, as the relative links below do.
+
+## Use it from an AI assistant (MCP)
+
+- MCP connector URL: `https://paste.retyc.com/mcp` (remote MCP, streamable HTTP, no authentication). Add it as a custom connector in Claude, ChatGPT, Cursor or VS Code, or run `claude mcp add --transport http retyc-paste https://paste.retyc.com/mcp`.
+- Tools: `create_paste` (text, optional `expires_in`, `burn_after_reading`, `password`) returns a share URL to give to the user as is; `get_paste` reads a share URL.
+- The server encrypts the text: it is stored encrypted but the server sees it briefly (not zero-knowledge).
+
+## In-browser AI agents (WebMCP)
+
+- Every page registers WebMCP tools (`document.modelContext`, experimental: Chrome/Edge origin trial) for the agent built into the browser: `create_paste` everywhere, `read_current_paste` on a paste page.
+- They run in the page: text is encrypted and decrypted in the browser (zero-knowledge). A burn-after-reading paste is only revealed after the user clicks Reveal. See [Documentation](/docs#ai-webmcp).
+
+## Use it from the command line (no install)
+
+- Create: `curl --data-binary @notes.txt https://paste.retyc.com/api/v1/pastes` prints the share URL (with `Accept: application/json` you get JSON).
+- Options: query `expires` (`5m`, `1h`, `1d`, `1w`, `1mo`) and `burn=1` (read once); password in the `X-Paste-Password` header, never in the URL.
+- The share URL ends with `#<key>`: the key is needed to read the paste, keep the full URL.
+
+## Docs
+
+- [Documentation](/docs): AI setup, curl examples, REST API, end-to-end encrypted CLI and local MCP server.
+- [OpenAPI document](/api/v1/openapi.json): machine-readable REST API reference.
+- [Source code and specification](https://github.com/retyc/retyc-paste)
+
+retyc-paste is an open-source project by [Retyc](https://retyc.com/) — secure, end-to-end encrypted file transfer.
