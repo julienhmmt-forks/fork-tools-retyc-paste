@@ -147,21 +147,6 @@ func APIRoutes() []Route {
 			},
 			handler: (*Server).handleOpenAPI,
 		},
-		{
-			Method: http.MethodGet, Pattern: "/healthz", OperationID: "healthz", Tags: []string{"meta"},
-			Summary:   "Liveness probe",
-			Responses: []Response{{http.StatusOK, "The process is alive.", new(statusResponse)}},
-			handler:   (*Server).handleHealth,
-		},
-		{
-			Method: http.MethodGet, Pattern: "/readyz", OperationID: "readyz", Tags: []string{"meta"},
-			Summary: "Readiness probe",
-			Responses: []Response{
-				{http.StatusOK, "Storage is reachable.", new(statusResponse)},
-				{http.StatusServiceUnavailable, "Storage is unreachable (`unavailable`).", new(apiError)},
-			},
-			handler: (*Server).handleReady,
-		},
 	}
 }
 

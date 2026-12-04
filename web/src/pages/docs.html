@@ -123,9 +123,6 @@
       <p>Delete a paste with the token returned at creation. Answers <code>204</code>, or <code>404</code> if the paste is missing or the token is wrong.</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl -X DELETE -H 'X-Delete-Token: &lt;delete_token&gt;' \
   https://paste.retyc.com/api/v1/pastes/AbC123xYz789</code></pre></div>
-
-      <h3>Health</h3>
-      <p><code>GET /healthz</code> (liveness) and <code>GET /readyz</code> (storage reachable).</p>
     </section>
 
     <section id="advanced" aria-labelledby="advanced-title">

@@ -132,15 +132,27 @@ and previews must not burn pastes).
 Header `X-Delete-Token: <token>`. 204 on success, 404 if missing or token invalid (no oracle).
 
 ### Other endpoints
-- `GET /healthz` (liveness), `GET /readyz` (storage reachable).
 - `/mcp`: hosted MCP server (streamable HTTP), see §7.
 - Front: `/`, `/p/{id}`, `/about`, `/docs` (API + MCP docs), static assets under `/assets/`.
   Root files: `/robots.txt`, `/llms.txt`, `/sitemap.xml` (only with `PUBLIC_URL`), icons and
   `/site.webmanifest`. Absolute URLs in pages (canonical, Open Graph, JSON-LD) and in the sitemap
   use `PUBLIC_URL`; without it they are root-relative.
+- Health probes are **not** served on the public listener, see "Private listener" below.
 - Paste pages are never indexed: `/p/{id}` responses (404 included) carry
   `X-Robots-Tag: noindex, nofollow, noarchive` (plus the same `<meta name="robots">`), and
   `robots.txt` does not disallow `/p/`, so crawlers can fetch the page and see that rule.
+
+### Private listener (`METRICS_LISTEN`)
+A second HTTP listener for operations, never meant to be exposed publicly (bind it to a pod
+or loopback address, do not route it through the reverse proxy). Disabled with `off`.
+- `GET /healthz`: liveness, `200 {"status":"ok"}` while the process serves.
+- `GET /readyz`: readiness, `200 {"status":"ok"}` when storage answers a ping (result cached
+  2s, one ping in flight); `503` with `unavailable` when it does not, or `draining` once a
+  shutdown signal was received, so load balancers stop routing to the instance during the
+  graceful shutdown.
+- Reserved for Prometheus metrics (`GET /metrics`) later.
+No access log, no rate limit, not in the OpenAPI document. It stops after the public listener
+on shutdown.
 
 ## 5. Storage
 
@@ -210,7 +222,7 @@ type Store interface {
 ## 8. Configuration
 
 Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form):
-`LISTEN` (`:8080`), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
+`LISTEN` (`:8080`), `METRICS_LISTEN` (`:9090`, `off` disables), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
 `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
 `S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (1 MiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
 `ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (e.g. `10/m`), `RATE_CREATE_BURST`,

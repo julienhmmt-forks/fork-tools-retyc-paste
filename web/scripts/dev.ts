@@ -33,7 +33,7 @@ Bun.serve({
   port,
   async fetch(req) {
     const url = new URL(req.url);
-    if (/^\/(api|mcp|healthz|readyz)/.test(url.pathname)) return fetch(backend + url.pathname + url.search, req);
+    if (/^\/(api|mcp)/.test(url.pathname)) return fetch(backend + url.pathname + url.search, req);
     const file = pageFor(url.pathname) ?? url.pathname.slice(1);
     const f = Bun.file(join(root, "dist", file));
     if (!file.includes("..") && (await f.exists())) return new Response(f);

@@ -13,7 +13,7 @@ import (
 
 func TestDefault(t *testing.T) {
 	c := Default()
-	if c.Listen != ":8080" || c.Storage != "local" || c.MaxSize != 1<<20 {
+	if c.Listen != ":8080" || c.MetricsListen != ":9090" || c.Storage != "local" || c.MaxSize != 1<<20 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 	if got := strings.Join(c.ExpirationLabels(), ","); got != "5m,1h,1d,1w,1mo" {
@@ -142,6 +142,8 @@ func TestParseValidation(t *testing.T) {
 		want string // substring of the error, "" for success
 	}{
 		{"ok", map[string]string{}, ""},
+		{"metrics off", map[string]string{"metrics_listen": "off"}, ""},
+		{"metrics on listen", map[string]string{"listen": ":8080", "metrics_listen": ":8080"}, "metrics_listen"},
 		{"bad storage", map[string]string{"storage": "ftp"}, "storage"},
 		{"s3 missing bucket", map[string]string{"storage": "s3", "s3_endpoint": "x"}, "s3_bucket"},
 		{"bad default", map[string]string{"default_expiration": "2d"}, "default_expiration"},

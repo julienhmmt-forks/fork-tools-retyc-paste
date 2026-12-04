@@ -428,10 +428,27 @@ func TestNotFoundAndMethods(t *testing.T) {
 
 func TestHealth(t *testing.T) {
 	e := newEnv(t, nil, nil)
+	metrics := e.srv.MetricsHandler()
+	get := func(h http.Handler, p string) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", p, nil))
+		return w.Code
+	}
 	for _, p := range []string{"/healthz", "/readyz"} {
-		if w := e.do(t, "GET", p, nil, nil); w.Code != 200 {
-			t.Errorf("%s = %d", p, w.Code)
+		if c := get(metrics, p); c != 200 {
+			t.Errorf("metrics %s = %d", p, c)
 		}
+		// Probes live on the private listener only.
+		if c := get(e.srv, p); c != 404 {
+			t.Errorf("public %s = %d, want 404", p, c)
+		}
+	}
+	e.srv.Drain()
+	if c := get(metrics, "/readyz"); c != 503 {
+		t.Errorf("readyz while draining = %d, want 503", c)
+	}
+	if c := get(metrics, "/healthz"); c != 200 {
+		t.Errorf("healthz while draining = %d, want 200", c)
 	}
 }
 
@@ -988,11 +1005,12 @@ func TestReadyzCachesPing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	metrics := srv.MetricsHandler()
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
 			w := httptest.NewRecorder()
-			srv.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/readyz", nil))
+			metrics.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/readyz", nil))
 			if w.Code != 200 {
 				t.Errorf("readyz = %d", w.Code)
 			}

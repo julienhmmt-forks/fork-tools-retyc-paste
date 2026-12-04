@@ -50,11 +50,12 @@ type Server struct {
 	openapi     []byte
 	openapiETag string
 
+	forwardWarned atomic.Bool
+	draining      atomic.Bool // set by Drain: /readyz answers 503
+
 	// /readyz caches the storage ping: the endpoint is unauthenticated and
 	// not rate-limited. Holding readyMu during the ping makes concurrent
 	// probes wait for one shared result (single flight).
-	forwardWarned atomic.Bool
-
 	readyMu  sync.Mutex
 	readyAt  time.Time
 	readyErr error
@@ -129,23 +130,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/", s.handleRootFile)
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
-}
-
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("ETag", s.openapiETag)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(s.openapi))
-}
-
-func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
-	if err := s.ready(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "storage unreachable")
-		return
-	}
-	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
 }
 
 // ready pings the storage at most once per readyTTL.
@@ -317,9 +306,6 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 			sw.status = http.StatusOK
 		}
 		level := slog.LevelInfo
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
-			level = slog.LevelDebug
-		}
 		if sw.status >= 500 {
 			level = slog.LevelError
 		}

@@ -115,6 +115,24 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	var metricsSrv *http.Server
+	var metricsLn net.Listener
+	if cfg.MetricsListen != "" {
+		metricsSrv = &http.Server{
+			Addr:              cfg.MetricsListen,
+			Handler:           srv.MetricsHandler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       10 * time.Second,
+			WriteTimeout:      10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		}
+		if metricsLn, err = new(net.ListenConfig).Listen(ctx, "tcp", cfg.MetricsListen); err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("listen metrics: %w", err)
+		}
+	}
 
 	purgeCtx, stopPurge := context.WithCancel(ctx)
 	defer stopPurge()
@@ -124,21 +142,48 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer) error {
 	if cfg.PublicURL != nil {
 		public = cfg.PublicURL.String()
 	}
-	log.Info("retyc-paste listening", "addr", ln.Addr().String(), "public_url", public, "storage", cfg.Storage,
-		"version", version, "mcp", cfg.MCPEnabled, "server_encryption", cfg.AllowServerEncryption)
+	metricsAddr := "off"
+	if metricsLn != nil {
+		metricsAddr = metricsLn.Addr().String()
+	}
+	log.Info("retyc-paste listening", "addr", ln.Addr().String(), "metrics_addr", metricsAddr, "public_url", public,
+		"storage", cfg.Storage, "version", version, "mcp", cfg.MCPEnabled, "server_encryption", cfg.AllowServerEncryption)
 
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.Serve(ln) }()
+	metricsErrc := make(chan error, 1)
+	if metricsSrv != nil {
+		go func() { metricsErrc <- metricsSrv.Serve(metricsLn) }()
+	}
 	select {
 	case err := <-errc:
+		if metricsSrv != nil {
+			_ = metricsSrv.Close()
+		}
 		return fmt.Errorf("serve: %w", err)
+	case err := <-metricsErrc:
+		_ = httpSrv.Close()
+		return fmt.Errorf("serve metrics: %w", err)
 	case <-ctx.Done():
 	}
+	// Fail readiness first so load balancers stop sending traffic, then drain
+	// the public listener; the private one stays up until the end so probes
+	// keep getting an answer.
 	log.Info("shutting down")
+	srv.Drain()
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := httpSrv.Shutdown(shutCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	shutErr := httpSrv.Shutdown(shutCtx)
+	if metricsSrv != nil {
+		if err := metricsSrv.Shutdown(shutCtx); err != nil && shutErr == nil {
+			shutErr = err
+		}
+		if err := <-metricsErrc; err != nil && !errors.Is(err, http.ErrServerClosed) && shutErr == nil {
+			shutErr = err
+		}
+	}
+	if shutErr != nil {
+		return fmt.Errorf("shutdown: %w", shutErr)
 	}
 	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)

@@ -541,60 +541,6 @@
           }
         }
       }
-    },
-    "/healthz": {
-      "get": {
-        "tags": [
-          "meta"
-        ],
-        "summary": "Liveness probe",
-        "description": "",
-        "operationId": "healthz",
-        "responses": {
-          "200": {
-            "description": "The process is alive.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/readyz": {
-      "get": {
-        "tags": [
-          "meta"
-        ],
-        "summary": "Readiness probe",
-        "description": "",
-        "operationId": "readyz",
-        "responses": {
-          "200": {
-            "description": "Storage is reachable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Storage is unreachable (`unavailable`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -949,20 +895,6 @@
           "error"
         ],
         "type": "object"
-      },
-      "StatusResponse": {
-        "properties": {
-          "status": {
-            "examples": [
-              "ok"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "type": "object"
       }
     }
   },
@@ -973,7 +905,7 @@
     },
     {
       "name": "meta",
-      "description": "Health checks and API description."
+      "description": "API description."
     }
   ],
   "externalDocs": {

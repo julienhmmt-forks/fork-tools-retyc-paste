@@ -51,7 +51,7 @@ func Generate() ([]byte, error) {
 	})
 	r.Spec.WithTags(
 		openapi31.Tag{Name: "pastes", Description: ptr("Create, read and delete encrypted pastes.")},
-		openapi31.Tag{Name: "meta", Description: ptr("Health checks and API description.")},
+		openapi31.Tag{Name: "meta", Description: ptr("API description.")},
 	)
 
 	for _, rt := range server.APIRoutes() {

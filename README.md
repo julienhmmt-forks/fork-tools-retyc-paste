@@ -63,7 +63,8 @@ or `docker compose up -d` using [`compose.yml`](compose.yml) (add `--profile s3`
 Image tags: `latest` (last stable release), `X.Y` and `X.Y.Z`, and `master` / `sha-<commit>`
 (built from the main branch, unreleased).
 The image is distroless and has no shell, so there is no built-in `HEALTHCHECK`: probe
-`GET /healthz` or `GET /readyz` from your orchestrator.
+`GET /healthz` or `GET /readyz` on the private port `9090` from your orchestrator (see
+[Health probes](#health-probes)); do not publish that port.
 
 ### Debian / Ubuntu / Fedora
 
@@ -94,6 +95,7 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | Variable | Default | Description |
 |---|---|---|
 | `RETYC_PASTE_LISTEN` | `:8080` | Listen address |
+| `RETYC_PASTE_METRICS_LISTEN` | `:9090` | Private listen address of the health probes (and future metrics); never expose it. `off` disables |
 | `RETYC_PASTE_PUBLIC_URL` | derived from requests | Public origin used in links, canonical URLs and the sitemap (no path). **Set it in production.** |
 | `RETYC_PASTE_STORAGE` | `local` | `local` or `s3` |
 | `RETYC_PASTE_DATA_DIR` | `./data` | Data directory (local storage) |
@@ -131,6 +133,25 @@ Subcommands: `serve`, `purge`, `mcp`, `create` (reads stdin, prints the URL), `g
 `openapi` (prints the OpenAPI document), `version`. The API is described by
 [`api/openapi.json`](api/openapi.json), also served at `/api/v1/openapi.json`.
 Behind a reverse proxy, set `RETYC_PASTE_TRUSTED_PROXIES` so rate limiting sees real client IPs.
+
+### Health probes
+
+Probes are served on a second, private listener (`RETYC_PASTE_METRICS_LISTEN`, default `:9090`),
+never on the public one: keep that port out of your reverse proxy and ingress. It is also where
+Prometheus metrics will live.
+
+- `GET /healthz`: liveness, `200` while the process serves.
+- `GET /readyz`: readiness, `200` when the storage answers, `503` otherwise or once shutdown
+  has started (so the instance leaves the load balancer during the graceful shutdown).
+
+```yaml
+# Kubernetes
+ports:
+  - { name: http, containerPort: 8080 }
+  - { name: metrics, containerPort: 9090 }
+livenessProbe:  { httpGet: { path: /healthz, port: metrics } }
+readinessProbe: { httpGet: { path: /readyz, port: metrics } }
+```
 
 ## API
 

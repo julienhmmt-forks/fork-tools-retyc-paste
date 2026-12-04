@@ -28,9 +28,10 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/retyc-paste /usr/bin/retyc-paste
 COPY --from=build --chown=nonroot:nonroot /data-dir /data
 ENV RETYC_PASTE_DATA_DIR=/data \
-    RETYC_PASTE_LISTEN=:8080
+    RETYC_PASTE_LISTEN=:8080 \
+    RETYC_PASTE_METRICS_LISTEN=:9090
 VOLUME /data
-EXPOSE 8080
+EXPOSE 8080 9090
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/bin/retyc-paste"]
 CMD ["serve"]

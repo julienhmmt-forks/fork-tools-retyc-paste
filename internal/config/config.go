@@ -77,6 +77,7 @@ type Attr struct {
 // Config is the validated server configuration.
 type Config struct {
 	Listen                string
+	MetricsListen         string   // private health/metrics listener ("" disables)
 	PublicURL             *url.URL // nil: derived from each request
 	Storage               string   // "local" or "s3"
 	DataDir               string
@@ -135,6 +136,7 @@ type key struct {
 
 var keys = []key{
 	{"listen", ":8080", "listen address"},
+	{"metrics_listen", ":9090", "private listen address of /healthz, /readyz (and future metrics), never exposed publicly (off disables)"},
 	{"public_url", "", "public base URL, e.g. https://paste.example.com (default: derived from requests)"},
 	{"storage", "local", "storage backend: local or s3"},
 	{"data_dir", "./data", "data directory (local storage)"},
@@ -330,6 +332,13 @@ func Parse(raw map[string]string) (*Config, error) {
 	}
 	if c.Listen == "" {
 		fail("listen", errors.New("must not be empty"))
+	}
+	switch v := get("metrics_listen"); {
+	case v == "" || strings.EqualFold(v, "off"):
+	case v == c.Listen:
+		fail("metrics_listen", errors.New("must differ from listen: health probes are not served on the public listener"))
+	default:
+		c.MetricsListen = v
 	}
 	if v := get("public_url"); v != "" {
 		u, err := url.Parse(strings.TrimRight(v, "/"))
