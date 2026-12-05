@@ -1,18 +1,32 @@
-# retyc-paste
+<p align="center"><img width="200" src=".media/Retyc_Logo_Blue.png" alt="Retyc logo" /></p>
 
-[![CI](https://github.com/retyc/retyc-paste/actions/workflows/ci.yml/badge.svg)](https://github.com/retyc/retyc-paste/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/retyc/retyc-paste)](https://github.com/retyc/retyc-paste/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Go Report Card](https://goreportcard.com/badge/github.com/retyc/retyc-paste)](https://goreportcard.com/report/github.com/retyc/retyc-paste)
+<p align="center">
+  <a href="https://github.com/retyc/retyc-paste/actions/workflows/ci.yml"><img src="https://github.com/retyc/retyc-paste/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/retyc/retyc-paste/releases/latest"><img src="https://img.shields.io/github/v/release/retyc/retyc-paste" alt="Release" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8.svg" alt="Go 1.27" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
+</p>
 
-A modern, self-hosted alternative to Pastebin: a single static Go binary, end-to-end
-encrypted in the browser, with burn-after-reading, optional password and automatic expiry.
-No accounts, no tracking, text only.
+# Retyc Paste
 
-Made by [Retyc](https://retyc.com/).
+> A modern, self-hosted alternative to Pastebin: a single static Go binary, end-to-end encrypted in the browser, with
+> burn-after-reading, optional password and automatic expiry. No accounts, no tracking, text only. Public instance:
+> **[paste.retyc.com](https://paste.retyc.com)**.
 
 <!-- TODO: add a screenshot -->
 ![Screenshot placeholder](docs/screenshot.png)
+
+---
+
+## What is Retyc?
+
+[Retyc](https://retyc.com) is a European sovereign file storage platform with end-to-end post-quantum encryption. Data
+stays in Europe, GDPR-compliant by design.
+
+`retyc-paste` is its little sibling for text: share a snippet, a log or a secret as a short-lived, encrypted link.
+Need to share files rather than text? Use [Retyc](https://retyc.com).
+
+---
 
 ## Use it with your AI
 
@@ -39,6 +53,8 @@ the browser, the CLI and the local MCP server encrypt end to end.
 Or [self-host it](#quick-start): every instance serves the same `/mcp` endpoint, API and docs on
 its own domain.
 
+---
+
 ## Features
 
 - Zero-knowledge by default: the key lives in the URL fragment and never reaches the server.
@@ -48,6 +64,8 @@ its own domain.
 - REST API, CLI (`create`, `get`) and MCP server (hosted or local over stdio).
 - Per-IP rate limiting, strict CSP, single binary with embedded frontend.
 - Signed releases with SBOMs and build provenance.
+
+---
 
 ## Quick start
 
@@ -87,6 +105,8 @@ Linux, FreeBSD, OpenBSD and NetBSD on amd64 and arm64 are published as tarballs:
 tar xzf retyc-paste_<version>_linux_amd64.tar.gz
 ./retyc-paste serve
 ```
+
+---
 
 ## Configuration
 
@@ -163,6 +183,8 @@ scrape_configs:
     static_configs: [{ targets: ["retyc-paste:9090"] }]
 ```
 
+---
+
 ## API
 
 Full details in [`docs/SPEC.md`](docs/SPEC.md); every instance serves its OpenAPI document at
@@ -192,6 +214,8 @@ For zero-knowledge from the command line, use the CLI (encrypts locally):
 echo "secret" | retyc-paste create --server https://paste.retyc.com
 retyc-paste get 'https://paste.retyc.com/p/AbC123xYz789#<key>'
 ```
+
+---
 
 ## MCP
 
@@ -230,6 +254,8 @@ claude mcp add retyc-paste -- retyc-paste mcp --server https://paste.retyc.com
 claude mcp add --transport http retyc-paste https://paste.retyc.com/mcp
 ```
 
+---
+
 ## Security model
 
 - Default (browser, CLI, local MCP): zero-knowledge. A random 256-bit key is generated on the
@@ -249,6 +275,8 @@ claude mcp add --transport http retyc-paste https://paste.retyc.com/mcp
   under `<prefix>pastes/` after your longest expiration.
 
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+---
 
 ## Verifying releases
 
@@ -273,6 +301,8 @@ cosign verify ghcr.io/retyc/retyc-paste:<version> \
 gh attestation verify retyc-paste_<version>_linux_amd64.tar.gz --repo retyc/retyc-paste
 ```
 
+---
+
 ## Development
 
 Requirements: Go 1.27+, [bun](https://bun.sh) (never Node/npm), golangci-lint 2.x.
@@ -288,16 +318,15 @@ make snapshot      # local goreleaser snapshot
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
-
-[AGPL-3.0-only](LICENSE). If you run a modified version as a network service, you must offer
-its source to your users.
-
-The AGPL covers the code, not the Retyc brand. The Retyc name and logo, including the images that
-carry them in `web/src/static/` (`logo.png`, `favicon.svg`, `apple-touch-icon.png`, `icon-*.png`,
-`og.png`), are not open source: all rights reserved. If you publish a fork or run a rebranded
-instance, replace them with your own.
-
 ---
 
-Need to share files rather than text? Try [Retyc](https://retyc.com/), secure file transfer.
+## License
+
+[AGPL-3.0-only](LICENSE) - © Retyc / TripleStack SAS
+
+If you run a modified version as a network service, you must offer its source to your users.
+
+The AGPL covers the code, not the Retyc brand. The Retyc name and logo, including the images that carry them
+(`.media/Retyc_Logo_Blue.png`, and in `web/src/static/`: `logo.png`, `favicon.svg`, `apple-touch-icon.png`,
+`icon-*.png`, `og.png`), are not open source: all rights reserved. If you publish a fork or run a rebranded instance,
+replace them with your own.
