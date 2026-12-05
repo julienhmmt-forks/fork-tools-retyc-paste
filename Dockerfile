@@ -4,7 +4,7 @@
 # No HEALTHCHECK: the distroless image has no shell or curl. Probe from the
 # orchestrator instead: GET /healthz (liveness) or GET /readyz (storage) on the private
 # port 9090 (RETYC_PASTE_METRICS_LISTEN). Publish only 8080.
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 
 ARG TARGETPLATFORM
 COPY ${TARGETPLATFORM}/retyc-paste /usr/bin/retyc-paste
