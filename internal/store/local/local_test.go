@@ -96,11 +96,11 @@ func TestTakeRacingPurge(t *testing.T) {
 		if err := os.Chtimes(filepath.Join(dir, pastePath(p.ID)), old, old); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.Take(ctx, p.ID)
+		got, err := s.Take(ctx, p.ID, nil)
 		if err != nil || !bytes.Equal(got.Ciphertext, p.Ciphertext) {
 			t.Fatalf("round %d: take: %+v %v", i, got, err)
 		}
-		if _, err := s.Take(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.Take(ctx, p.ID, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("round %d: second take: %v", i, err)
 		}
 	}

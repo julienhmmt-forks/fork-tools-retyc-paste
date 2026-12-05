@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -201,17 +202,37 @@ func (s *Store) Create(ctx context.Context, p *store.Paste) error {
 	}
 	opts := minio.PutObjectOptions{ContentType: "application/json"}
 	opts.SetMatchETagExcept("*") // If-None-Match: * (never overwrite)
-	if p.ExpiresAt != nil {
-		// The index entry is written first: if the paste PUT then fails, the
-		// entry is a harmless leftover that Purge drops, whereas a paste
-		// without index entry would never be purged.
-		bucket := p.ExpiresAt.UTC().Format(hourLayout)
-		opts.UserMetadata = map[string]string{metaExpiry: bucket}
-		if _, err := s.c.PutObject(ctx, s.bucket, s.expiryKey(bucket, p.ID), bytes.NewReader(nil), 0, minio.PutObjectOptions{}); err != nil {
-			return fmt.Errorf("s3 store: put expiry index: %w", err)
-		}
+	if p.ExpiresAt == nil {
+		return s.putPaste(ctx, p.ID, data, opts)
 	}
-	if _, err := s.c.PutObject(ctx, s.bucket, s.pasteKey(p.ID), bytes.NewReader(data), int64(len(data)), opts); err != nil {
+	// The index entry and the paste are written concurrently (one round trip
+	// instead of two). A paste must never exist without its index entry, or
+	// Purge would never find it: if the index PUT fails, the paste is deleted
+	// again. A leftover index entry (paste PUT failed) is harmless: Purge
+	// drops it.
+	bucket := p.ExpiresAt.UTC().Format(hourLayout)
+	opts.UserMetadata = map[string]string{metaExpiry: bucket}
+	var idxErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, idxErr = s.c.PutObject(ctx, s.bucket, s.expiryKey(bucket, p.ID), bytes.NewReader(nil), 0, minio.PutObjectOptions{})
+	})
+	err = s.putPaste(ctx, p.ID, data, opts)
+	wg.Wait()
+	if idxErr == nil || err != nil {
+		return err
+	}
+	// Detached: a client disconnect must not leave an unindexed paste.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
+	defer cancel()
+	if rmErr := s.c.RemoveObject(dctx, s.bucket, s.pasteKey(p.ID), minio.RemoveObjectOptions{}); rmErr != nil {
+		return fmt.Errorf("s3 store: put expiry index: %w (paste not rolled back: %w)", idxErr, rmErr)
+	}
+	return fmt.Errorf("s3 store: put expiry index: %w", idxErr)
+}
+
+func (s *Store) putPaste(ctx context.Context, id string, data []byte, opts minio.PutObjectOptions) error {
+	if _, err := s.c.PutObject(ctx, s.bucket, s.pasteKey(id), bytes.NewReader(data), int64(len(data)), opts); err != nil {
 		if isPrecondition(err) {
 			return store.ErrExists
 		}
@@ -220,32 +241,33 @@ func (s *Store) Create(ctx context.Context, p *store.Paste) error {
 	return nil
 }
 
-func (s *Store) read(ctx context.Context, id string) (*store.Paste, string, error) {
+func (s *Store) read(ctx context.Context, id string) (*store.Paste, error) {
 	obj, err := s.c.GetObject(ctx, s.bucket, s.pasteKey(id), minio.GetObjectOptions{})
 	if err != nil {
-		return nil, "", fmt.Errorf("s3 store: get: %w", err)
+		return nil, fmt.Errorf("s3 store: get: %w", err)
 	}
 	defer obj.Close()
 	info, err := obj.Stat()
 	if err != nil {
 		if isNotFound(err) {
-			return nil, "", store.ErrNotFound
+			return nil, store.ErrNotFound
 		}
-		return nil, "", fmt.Errorf("s3 store: get: %w", err)
+		return nil, fmt.Errorf("s3 store: get: %w", err)
 	}
 	data := make([]byte, 0, max(info.Size, 0))
 	data, err = readAll(obj, data)
 	if err != nil {
 		if isNotFound(err) {
-			return nil, "", store.ErrNotFound
+			return nil, store.ErrNotFound
 		}
-		return nil, "", fmt.Errorf("s3 store: read: %w", err)
+		return nil, fmt.Errorf("s3 store: read: %w", err)
 	}
 	var p store.Paste
 	if err := json.Unmarshal(data, &p); err != nil {
-		return nil, "", fmt.Errorf("s3 store: decode %s: %w", id, err)
+		return nil, fmt.Errorf("s3 store: decode %s: %w", id, err)
 	}
-	return &p, info.ETag, nil
+	p.Rev = info.ETag
+	return &p, nil
 }
 
 func readAll(r io.Reader, buf []byte) ([]byte, error) {
@@ -259,8 +281,7 @@ func (s *Store) Get(ctx context.Context, id string) (*store.Paste, error) {
 	if !store.ValidID(id) {
 		return nil, store.ErrNotFound
 	}
-	p, _, err := s.read(ctx, id)
-	return p, err
+	return s.read(ctx, id)
 }
 
 // Take implements store.Store.
@@ -271,29 +292,61 @@ func (s *Store) Get(ctx context.Context, id string) (*store.Paste, error) {
 // not abort them) under takeTimeout, the delete is retried, and the paste is
 // only returned once it is gone. If all attempts fail, Purge deletes the
 // paste when the claim becomes stale.
-func (s *Store) Take(ctx context.Context, id string) (*store.Paste, error) {
+//
+// If seen carries a revision (it comes from Get), the paste is not read
+// again: deleting with If-Match on that revision guarantees that seen is
+// exactly what was taken. Otherwise the paste is read while the claim is
+// written.
+func (s *Store) Take(ctx context.Context, id string, seen *store.Paste) (*store.Paste, error) {
 	if !store.ValidID(id) {
 		return nil, store.ErrNotFound
 	}
-	p, etag, err := s.read(ctx, id)
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
+	defer cancel()
+	var claimErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		claim := minio.PutObjectOptions{}
+		claim.SetMatchETagExcept("*")
+		_, claimErr = s.c.PutObject(dctx, s.bucket, s.claimKey(id), bytes.NewReader(nil), 0, claim)
+	})
+	p, err := seen, error(nil)
+	if seen == nil || seen.ID != id || seen.Rev == "" {
+		p, err = s.read(ctx, id)
+	}
+	wg.Wait()
+	switch {
+	case claimErr != nil && isPrecondition(claimErr):
+		return nil, store.ErrNotFound // another reader won
+	case claimErr != nil:
+		return nil, fmt.Errorf("s3 store: claim: %w", claimErr)
+	case err != nil:
+		// Nothing to take (or the read failed before any delete): drop our
+		// claim so that it cannot later mark a paste as abandoned.
+		s.dropClaim(dctx, id)
+		return nil, err
+	}
+	// The index entry is removed alongside the paste. If the paste delete
+	// fails, Purge still deletes it through the stale claim, so the index
+	// entry is not needed anymore.
+	wg.Go(func() { s.removeIndex(dctx, p) })
+	err = s.removePaste(dctx, id, p.Rev)
+	wg.Wait()
+	if errors.Is(err, store.ErrNotFound) {
+		// The revision we saw is gone (deleted, or taken and re-created):
+		// we hold the claim, so no other Take is deleting it.
+		s.dropClaim(dctx, id)
+	}
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
-	defer cancel()
-	claim := minio.PutObjectOptions{}
-	claim.SetMatchETagExcept("*")
-	if _, err := s.c.PutObject(ctx, s.bucket, s.claimKey(id), bytes.NewReader(nil), 0, claim); err != nil {
-		if isPrecondition(err) {
-			return nil, store.ErrNotFound // another reader won
-		}
-		return nil, fmt.Errorf("s3 store: claim: %w", err)
-	}
-	if err := s.removePaste(ctx, id, etag); err != nil {
-		return nil, err
-	}
-	s.removeIndex(ctx, p)
 	return p, nil
+}
+
+// dropClaim removes a claim that guards nothing. Best effort: Purge drops
+// stale claims.
+func (s *Store) dropClaim(ctx context.Context, id string) {
+	_ = s.c.RemoveObject(ctx, s.bucket, s.claimKey(id), minio.RemoveObjectOptions{})
 }
 
 // removePaste deletes the paste if its ETag is still etag, retrying

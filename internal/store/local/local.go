@@ -227,7 +227,9 @@ func (s *Store) Get(ctx context.Context, id string) (*store.Paste, error) {
 }
 
 // Take implements store.Store.
-func (s *Store) Take(ctx context.Context, id string) (*store.Paste, error) {
+// seen is ignored: reading through the descriptor after the claim costs no
+// more than trusting it.
+func (s *Store) Take(ctx context.Context, id string, _ *store.Paste) (*store.Paste, error) {
 	if !store.ValidID(id) {
 		return nil, store.ErrNotFound
 	}
