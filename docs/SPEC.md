@@ -276,19 +276,20 @@ Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form)
 `ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (`2/m`: one paste every 30 s), `RATE_CREATE_BURST` (`2`), `RATE_CREATE_GLOBAL` (`1000/h`),
 `RATE_READ` (`120/m`), `RATE_READ_BURST`, `RATE_MCP` (`10/m`), `RATE_MCP_BURST`,
 `TRUSTED_PROXIES`, `PURGE_INTERVAL`, `MCP_ENABLED`, `MCP_MAX_CONCURRENT` (`4`),
-`WEBMCP_ORIGIN_TRIAL`, `CSP`, `HEAD_SCRIPT`, `HEAD_SCRIPT_ATTRS`, `LOG_LEVEL`, `LOG_FORMAT` (`text`|`json`). `PUBLIC_URL` is an origin (no path).
+`WEBMCP_ORIGIN_TRIAL`, `CSP`, `HEAD_HTML_FILE`, `LOG_LEVEL`, `LOG_FORMAT` (`text`|`json`). `PUBLIC_URL` is an origin (no path).
 `WEBMCP_ORIGIN_TRIAL` is a comma-separated list of browser Origin Trial tokens (base64), each
 sent as an `Origin-Trial` response header on HTML pages, to enable WebMCP (§10) in browsers
 that gate it behind a trial.
 `CSP` replaces the whole `Content-Security-Policy` header sent on every response (default:
 `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
 connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`). It must not be empty nor contain control characters.
-`HEAD_SCRIPT` is the absolute http(s) URL of an external script added once at startup, as
-`<script defer src="…">`, before `</head>` of every HTML page (paste page included); empty disables
-it. `HEAD_SCRIPT_ATTRS` adds comma-separated `name=value` attributes to that tag (`data-*`,
-`integrity`, `crossorigin` only; values are HTML-escaped). The script origin must also be allowed
-in `CSP`. Such a script runs in the page and can read the key in the URL fragment and the
-decrypted text: only point it at an origin you trust.
+`HEAD_HTML_FILE` is the path of a file (UTF-8, at most 64 KiB; e.g. a mounted ConfigMap or
+volume) whose content is read once at startup and added as is (trusted operator input, not
+escaped nor validated) before `</head>` of every HTML page (paste page included); empty disables
+it and an unreadable file fails the startup. It may hold several tags, e.g. `<script defer src="…" data-…></script>`. `CSP` still applies: inline
+scripts and styles are refused by the default policy, and the origin of an external script must
+be allowed in `CSP`. Such a script runs in the page and can read the key in the URL fragment and
+the decrypted text: only point it at an origin you trust.
 `S3_SECRET_KEY` is read from env or YAML only, never from a flag.
 
 ## 9. Binary

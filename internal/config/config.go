@@ -5,6 +5,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -28,6 +30,9 @@ const EnvPrefix = "RETYC_PASTE_"
 // no inline script or style (docs/SPEC.md §10).
 const DefaultCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
 	"font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+// maxHeadHTML bounds head_html_file: it is copied into every HTML page.
+const maxHeadHTML = 64 << 10
 
 // Never is the expiration label for pastes that never expire.
 const Never = "never"
@@ -68,12 +73,6 @@ type S3 struct {
 	Insecure     bool // skip TLS certificate verification
 }
 
-// Attr is an HTML attribute of the head script.
-type Attr struct {
-	Name  string
-	Value string
-}
-
 // Config is the validated server configuration.
 type Config struct {
 	Listen                string
@@ -97,8 +96,7 @@ type Config struct {
 	MCPEnabled            bool
 	WebMCPOriginTrial     []string // Origin-Trial header tokens on HTML pages (WebMCP)
 	CSP                   string   // Content-Security-Policy header on every response
-	HeadScript            string   // external script URL added to the <head> of HTML pages ("" disables)
-	HeadScriptAttrs       []Attr   // extra attributes of the head script
+	HeadHTML              string   // raw HTML added to the <head> of HTML pages, read from head_html_file ("" disables)
 	LogLevel              slog.Level
 	LogFormat             string // "text" or "json"
 }
@@ -167,8 +165,7 @@ var keys = []key{
 	{"mcp_enabled", "true", "serve the hosted MCP endpoint at /mcp"},
 	{"webmcp_origin_trial", "", "comma-separated WebMCP Origin Trial tokens, sent as Origin-Trial headers on HTML pages"},
 	{"csp", DefaultCSP, "Content-Security-Policy header sent on every response"},
-	{"head_script", "", "absolute http(s) URL of an external script added (defer) to the <head> of every HTML page"},
-	{"head_script_attrs", "", "comma-separated name=value attributes of the head script (data-*, integrity, crossorigin)"},
+	{"head_html_file", "", "file whose content is added as is to the <head> of every HTML page, e.g. <script defer src=...></script> tags"},
 	{"log_level", "info", "log level: debug, info, warn, error"},
 	{"log_format", "text", "log format: text or json"},
 }
@@ -437,17 +434,19 @@ func Parse(raw map[string]string) (*Config, error) {
 	} else if strings.ContainsFunc(c.CSP, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		fail("csp", errors.New("must not contain control characters"))
 	}
-	if v := get("head_script"); v != "" {
-		if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			fail("head_script", fmt.Errorf("must be an absolute http(s) URL, got %q", v))
-		} else {
-			c.HeadScript = u.String()
+	if v := get("head_html_file"); v != "" {
+		// Trusted operator input, inserted as is: no validation beyond what
+		// an HTML document can hold.
+		switch data, err := os.ReadFile(v); { //nolint:gosec // operator-supplied path
+		case err != nil:
+			fail("head_html_file", err)
+		case len(data) > maxHeadHTML:
+			fail("head_html_file", fmt.Errorf("%s is larger than %d bytes", v, maxHeadHTML))
+		case !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0:
+			fail("head_html_file", fmt.Errorf("%s is not UTF-8 text", v))
+		default:
+			c.HeadHTML = strings.TrimSpace(string(data))
 		}
-	}
-	if c.HeadScriptAttrs, err = ParseAttrs(get("head_script_attrs")); err != nil {
-		fail("head_script_attrs", err)
-	} else if len(c.HeadScriptAttrs) > 0 && get("head_script") == "" {
-		fail("head_script_attrs", errors.New("set without head_script"))
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(get("log_level"))); err != nil {
 		fail("log_level", fmt.Errorf("invalid level %q", get("log_level")))
@@ -593,42 +592,6 @@ func ParseTokens(s string) ([]string, error) {
 		out = append(out, part)
 	}
 	return out, nil
-}
-
-// ParseAttrs parses comma-separated name=value HTML attributes. Names are
-// limited to data-*, integrity and crossorigin; a bare name is an empty value.
-func ParseAttrs(s string) ([]Attr, error) {
-	var out []Attr
-	seen := make(map[string]bool)
-	for part := range strings.SplitSeq(s, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		name, value, _ := strings.Cut(part, "=")
-		name = strings.ToLower(strings.TrimSpace(name))
-		value = strings.TrimSpace(value)
-		if !validAttrName(name) {
-			return nil, fmt.Errorf("attribute %q not allowed (want data-*, integrity or crossorigin)", name)
-		}
-		if seen[name] {
-			return nil, fmt.Errorf("duplicate attribute %q", name)
-		}
-		if strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			return nil, fmt.Errorf("attribute %q: value must not contain control characters", name)
-		}
-		seen[name] = true
-		out = append(out, Attr{Name: name, Value: value})
-	}
-	return out, nil
-}
-
-func validAttrName(name string) bool {
-	if name == "integrity" || name == "crossorigin" {
-		return true
-	}
-	rest, ok := strings.CutPrefix(name, "data-")
-	return ok && rest != "" && strings.Trim(rest, "abcdefghijklmnopqrstuvwxyz0123456789-_.") == ""
 }
 
 // ParsePrefixes parses a comma-separated list of CIDRs or bare IPs.

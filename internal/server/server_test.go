@@ -741,7 +741,10 @@ func originFS() fstest.MapFS {
 	}
 }
 
-func TestHeadScript(t *testing.T) {
+func TestHeadHTML(t *testing.T) {
+	// Inserted as is: several tags, no escaping.
+	const tag = `<script defer src="https://stats.example.com/s.js?a=1&b=2" data-website-id="x"></script>` +
+		`<meta name="verify" content="abc">`
 	fsys := fstest.MapFS{
 		"index.html":    {Data: []byte("<html><head><title>x</title></head><body></body></html>")},
 		"index.html.br": {Data: []byte("stale br")},
@@ -750,10 +753,8 @@ func TestHeadScript(t *testing.T) {
 		"robots.txt":    {Data: []byte("User-agent: *\n</head>\n")},
 	}
 	e := newEnv(t, func(c *config.Config) {
-		c.HeadScript = "https://stats.example.com/s.js?a=1&b=2"
-		c.HeadScriptAttrs = []config.Attr{{Name: "data-website-id", Value: `x"y`}, {Name: "data-exclude-hash", Value: "true"}}
+		c.HeadHTML = tag
 	}, fsys)
-	tag := `<script defer src="https://stats.example.com/s.js?a=1&amp;b=2" data-website-id="x&#34;y" data-exclude-hash="true"></script>`
 	if w := e.do(t, "GET", "/", nil, map[string]string{"Accept-Encoding": "br"}); w.Body.String() !=
 		"<html><head><title>x</title>"+tag+"</head><body></body></html>" || w.Header().Get("Content-Encoding") != "" {
 		t.Errorf("index: %q (%s)", w.Body, w.Header().Get("Content-Encoding"))
@@ -765,9 +766,6 @@ func TestHeadScript(t *testing.T) {
 		if w := e.do(t, "GET", p, nil, nil); strings.Contains(w.Body.String(), "<script") {
 			t.Errorf("%s rewritten: %q", p, w.Body)
 		}
-	}
-	if got := headScript("", nil); got != "" {
-		t.Errorf("disabled head script = %q", got)
 	}
 }
 

@@ -1,11 +1,11 @@
 package config
 
 import (
+	"bytes"
 	"flag"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,11 +165,7 @@ func TestParseValidation(t *testing.T) {
 		{"custom csp", map[string]string{"csp": "default-src 'self'; script-src 'self' https://stats.example.com"}, ""},
 		{"blank csp", map[string]string{"csp": "  "}, "csp"},
 		{"csp header injection", map[string]string{"csp": "default-src 'self'\r\nX-Evil: 1"}, "csp"},
-		{"head script", map[string]string{"head_script": "https://stats.example.com/s.js", "head_script_attrs": "data-website-id=abc, data-exclude-hash=true"}, ""},
-		{"relative head script", map[string]string{"head_script": "/s.js"}, "head_script"},
-		{"js head script", map[string]string{"head_script": "javascript:alert(1)"}, "head_script"},
-		{"attrs without script", map[string]string{"head_script_attrs": "data-x=1"}, "head_script_attrs"},
-		{"bad head attr", map[string]string{"head_script": "https://s.example.com/s.js", "head_script_attrs": "onload=alert(1)"}, "head_script_attrs"},
+		{"missing head html file", map[string]string{"head_html_file": "/nonexistent/head.html"}, "head_html_file"},
 		{"bad origin trial", map[string]string{"webmcp_origin_trial": "abc\r\nX-Evil: 1"}, "webmcp_origin_trial"},
 	}
 	for _, tt := range tests {
@@ -259,18 +255,27 @@ func TestLoaderUnknownYAMLKey(t *testing.T) {
 	}
 }
 
-func TestParseAttrs(t *testing.T) {
-	got, err := ParseAttrs(" data-website-id = abc ,,integrity=sha384-x+/=, crossorigin=anonymous, data-flag")
-	if err != nil {
-		t.Fatal(err)
+func TestHeadHTMLFile(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	want := []Attr{{"data-website-id", "abc"}, {"integrity", "sha384-x+/="}, {"crossorigin", "anonymous"}, {"data-flag", ""}}
-	if !slices.Equal(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
+	const tags = `<script defer src="https://stats.example.com/s.js" data-id="abc"></script>` + "\n" + `<meta name="x" content="y">`
+	c, err := Parse(map[string]string{"head_html_file": write("head.html", []byte(tags+"\n"))})
+	if err != nil || c.HeadHTML != tags {
+		t.Fatalf("head html = %q, %v", c.HeadHTML, err)
 	}
-	for _, bad := range []string{"src=x", "onload=x", "data-=x", "data-a b=x", "data-x=1,data-x=2", "data-x=a\nb", "Data-X\"=1"} {
-		if _, err := ParseAttrs(bad); err == nil {
-			t.Errorf("ParseAttrs(%q): no error", bad)
+	for name, data := range map[string][]byte{
+		"binary":    {'<', 0, '>'},
+		"not-utf8":  {0xff, 0xfe},
+		"too-large": bytes.Repeat([]byte("a"), maxHeadHTML+1),
+	} {
+		if _, err := Parse(map[string]string{"head_html_file": write(name, data)}); err == nil || !strings.Contains(err.Error(), "head_html_file") {
+			t.Errorf("%s: err = %v", name, err)
 		}
 	}
 }
