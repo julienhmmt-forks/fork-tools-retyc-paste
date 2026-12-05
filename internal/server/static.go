@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/retyc/retyc-paste/internal/config"
 	"github.com/retyc/retyc-paste/internal/store"
 )
 
@@ -240,26 +239,6 @@ func (a *asset) setData(data []byte) error {
 		a.gz = &v
 	}
 	return nil
-}
-
-// headScript renders the configured head script tag, or "" when disabled.
-func headScript(src string, attrs []config.Attr) string {
-	if src == "" {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(`<script defer src="`)
-	b.WriteString(html.EscapeString(src))
-	b.WriteByte('"')
-	for _, at := range attrs {
-		b.WriteByte(' ')
-		b.WriteString(at.Name)
-		b.WriteString(`="`)
-		b.WriteString(html.EscapeString(at.Value))
-		b.WriteByte('"')
-	}
-	b.WriteString("></script>")
-	return b.String()
 }
 
 // dropLines removes the lines of data that contain sub.

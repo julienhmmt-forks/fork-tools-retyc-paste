@@ -83,7 +83,7 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 	if cfg.PublicURL != nil {
 		origin = cfg.PublicURL.String()
 	}
-	st, err := loadStatic(opts.Static, origin, opts.Version, headScript(cfg.HeadScript, cfg.HeadScriptAttrs))
+	st, err := loadStatic(opts.Static, origin, opts.Version, cfg.HeadHTML)
 	if err != nil {
 		return nil, fmt.Errorf("server: load frontend: %w", err)
 	}
