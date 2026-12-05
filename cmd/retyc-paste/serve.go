@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/retyc/retyc-paste/internal/config"
+	"github.com/retyc/retyc-paste/internal/metrics"
 	"github.com/retyc/retyc-paste/internal/paste"
 	"github.com/retyc/retyc-paste/internal/server"
 	"github.com/retyc/retyc-paste/internal/store"
@@ -91,12 +92,17 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("storage not reachable: %w", err)
 	}
-	svc := paste.NewService(st, cfg, log)
+	var m *metrics.Metrics // only when the private listener serves them
+	if cfg.MetricsListen != "" {
+		m = metrics.New(metrics.Options{Version: version, Storage: cfg.Storage, MaxSize: cfg.MaxSize})
+	}
+	svc := paste.NewService(m.InstrumentStore(st), cfg, log)
+	svc.SetMetrics(m)
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return fmt.Errorf("frontend: %w", err)
 	}
-	srv, err := server.New(svc, server.Options{Version: version, Logger: log, Static: dist})
+	srv, err := server.New(svc, server.Options{Version: version, Logger: log, Static: dist, Metrics: m})
 	if err != nil {
 		return err
 	}

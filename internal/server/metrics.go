@@ -3,12 +3,16 @@ package server
 import "net/http"
 
 // MetricsHandler serves the operational endpoints on the private listener
-// (metrics_listen, docs/SPEC.md §4): liveness, readiness and, later,
-// Prometheus metrics. They are never routed on the public handler.
+// (metrics_listen, docs/SPEC.md §4): liveness, readiness and, when
+// Options.Metrics is set, Prometheus metrics. They are never routed on the
+// public handler.
 func (s *Server) MetricsHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleReady)
+	if s.metrics != nil {
+		mux.Handle("GET /metrics", s.metrics.Handler())
+	}
 	return s.recoverer(mux)
 }
 

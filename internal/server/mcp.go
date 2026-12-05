@@ -76,12 +76,26 @@ func (b *hostedBackend) limit(req *mcp.CallToolRequest, lim *ratelimit.Limiter) 
 		key = req.Extra.Header.Get(hdrClientKey)
 	}
 	if ok, retry := lim.Allow(key); !ok {
+		b.s.metrics.RateLimited(b.s.limiterName(lim))
 		return &paste.Error{
 			Status: http.StatusTooManyRequests, Code: "rate_limited",
 			Message: "rate limited: retry in " + retryAfter(retry) + "s",
 		}
 	}
 	return nil
+}
+
+// observe records a tool call that started at start and returned err.
+func (b *hostedBackend) observe(tool string, start time.Time, err error) {
+	result := "ok"
+	if err != nil {
+		result = "internal"
+		var pe *paste.Error
+		if errors.As(err, &pe) {
+			result = pe.Code
+		}
+	}
+	b.s.metrics.MCPToolCall(tool, result, time.Since(start))
 }
 
 func (b *hostedBackend) base(req *mcp.CallToolRequest) string {
@@ -101,7 +115,8 @@ func formatTime(t *time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in mcptools.CreateInput) (*mcptools.CreateOutput, error) {
+func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in mcptools.CreateInput) (out *mcptools.CreateOutput, err error) {
+	defer func(start time.Time) { b.observe("create_paste", start, err) }(time.Now())
 	if err := b.limit(req, b.s.createLim); err != nil {
 		return nil, err
 	}
@@ -142,7 +157,8 @@ func ParseShareURL(raw string) (id string, key []byte, u *url.URL, err error) {
 	return id, key, u, nil
 }
 
-func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mcptools.GetInput) (*mcptools.GetOutput, error) {
+func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mcptools.GetInput) (out *mcptools.GetOutput, err error) {
+	defer func(start time.Time) { b.observe("get_paste", start, err) }(time.Now())
 	// Server-side decryption is the most expensive call (PBKDF2, output up
 	// to max_size): it has its own, stricter bucket.
 	if err := b.limit(req, b.s.mcpLim); err != nil {

@@ -150,9 +150,40 @@ or loopback address, do not route it through the reverse proxy). Disabled with `
   2s, one ping in flight); `503` with `unavailable` when it does not, or `draining` once a
   shutdown signal was received, so load balancers stop routing to the instance during the
   graceful shutdown.
-- Reserved for Prometheus metrics (`GET /metrics`) later.
+- `GET /metrics`: Prometheus metrics (text exposition format), see "Metrics" below.
 No access log, no rate limit, not in the OpenAPI document. It stops after the public listener
 on shutdown.
+
+### Metrics
+Labels only carry bounded, aggregate values: never a paste id, a client address, a
+User-Agent, a key, a password or a delete token.
+- Go runtime (`go_*`) and process (`process_*`) collectors.
+- `retyc_paste_build_info{version,goversion,storage}`: always 1.
+- `retyc_paste_http_requests_total{route,method,code}`, `retyc_paste_http_request_duration_seconds{route,method}`
+  (histogram), `retyc_paste_http_requests_in_flight`: public listener only. `route` is the matched
+  route pattern (`/api/v1/pastes/{id}`, `/p/{id}`, `/assets/`, `/`…) or `unmatched`; `method` is a
+  standard method or `other`.
+- `retyc_paste_pastes_created_total{encryption,expires,burn}`: `encryption` is `client` or
+  `server`, `expires` a configured expiration label (or `never`). Whether a paste has a password
+  is deliberately not exposed.
+- `retyc_paste_paste_size_bytes`: histogram of the stored ciphertext size, buckets up to `max_size`.
+- `retyc_paste_pastes_read_total{result}`: content reads (`GET /api/v1/pastes/{id}`, hosted
+  `get_paste`; metadata reads are not counted), `result` is `ok`, `burned`, `not_found`,
+  `rejected` (wrong password on server-side decryption) or `error`.
+- `retyc_paste_pastes_deleted_total{reason}`: `token`, `burn`, `expired` (lazily on access) or `purge`.
+- `retyc_paste_decrypt_failures_total{reason}`: failed server-side decryptions, by error code
+  (`decryption_failed`, `password_required`, `too_large`, `corrupt_paste`).
+- `retyc_paste_purge_runs_total{result}` (`ok`, `error`), `retyc_paste_purge_duration_seconds`,
+  `retyc_paste_purge_last_success_timestamp_seconds` (alert when it gets older than a few
+  `purge_interval`s).
+- `retyc_paste_store_operation_duration_seconds{op,result}`: histogram of storage calls, `op` is
+  `create`, `get`, `take`, `delete`, `purge` or `ping`, `result` is `ok`, `not_found`, `exists`,
+  `canceled` or `error`. The backend is the `storage` label of `build_info`.
+- `retyc_paste_ratelimit_rejected_total{limiter}` (`create`, `read`, `mcp`) and
+  `retyc_paste_ratelimit_tracked_clients{limiter}` (clients held in memory, read at scrape time).
+- `retyc_paste_mcp_tool_calls_total{tool,result}` and `retyc_paste_mcp_tool_call_duration_seconds{tool}`:
+  hosted `/mcp` only, `result` is `ok`, a stable error code (`rate_limited`, `busy`, `not_found`,
+  `decryption_failed`…) or `internal`.
 
 ## 5. Storage
 
@@ -226,7 +257,7 @@ type Store interface {
 ## 8. Configuration
 
 Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form):
-`LISTEN` (`:8080`), `METRICS_LISTEN` (`:9090`, `off` disables), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
+`LISTEN` (`:8080`), `METRICS_LISTEN` (`:9090`, `off` disables probes and metrics), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
 `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
 `S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (1 MiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
 `ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (e.g. `10/m`), `RATE_CREATE_BURST`,
