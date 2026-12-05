@@ -28,6 +28,16 @@ const numShards = 64
 // fullSweepInterval rate-limits the sweeps triggered by a full shard.
 const fullSweepInterval = time.Second
 
+// IPv6 clients are also limited as a whole site: every address of a /48
+// shares one wider bucket, wideFactor times the per-client rate and burst.
+// A /64 is one network, but one subscriber or host often owns a /56 or a /48
+// (65 536 networks), so rotating through them would otherwise give as many
+// fresh buckets, and enough of them fill the limiter (see Limiter).
+const (
+	wideBits   = 48
+	wideFactor = 8
+)
+
 type entry struct {
 	lim      *rate.Limiter
 	lastSeen time.Time
@@ -61,6 +71,9 @@ type Limiter struct {
 	shards      [numShards]shard
 	overflow    *rate.Limiter
 	overflowMu  sync.Mutex // serializes ReserveN/CancelAt on overflow
+	// wide holds the IPv6 /48 buckets checked by AllowAddr before the
+	// per-client ones (nil on a wide limiter itself).
+	wide *Limiter
 }
 
 // New returns a limiter refilling perSecond tokens per second up to burst.
@@ -69,6 +82,12 @@ func New(perSecond float64, burst int) *Limiter {
 	if perSecond <= 0 || rate.Limit(perSecond) == rate.Inf {
 		return nil
 	}
+	l := newLimiter(perSecond, burst)
+	l.wide = newLimiter(perSecond*wideFactor, max(burst, 1)*wideFactor)
+	return l
+}
+
+func newLimiter(perSecond float64, burst int) *Limiter {
 	l := &Limiter{
 		limit:   rate.Limit(perSecond),
 		burst:   max(burst, 1),
@@ -85,6 +104,23 @@ func New(perSecond float64, burst int) *Limiter {
 }
 
 func (l *Limiter) setMaxEntries(n int) { l.maxPerShard = max(n/numShards, 1) }
+
+// AllowAddr consumes one token for the client at address a (see Key). An
+// IPv6 client must first pass the bucket of its /48: when that one is empty
+// the request is refused without creating a per-client bucket, so a single
+// site cannot fill the limiter with its networks.
+func (l *Limiter) AllowAddr(a netip.Addr) (bool, time.Duration) {
+	if l == nil {
+		return true, 0
+	}
+	if l.wide != nil && a.Is6() {
+		p, _ := a.Prefix(wideBits)
+		if ok, retry := l.wide.Allow(p.String()); !ok {
+			return false, retry
+		}
+	}
+	return l.Allow(Key(a))
+}
 
 // Allow consumes one token for key. When the bucket is empty it returns false
 // and how long to wait before retrying.

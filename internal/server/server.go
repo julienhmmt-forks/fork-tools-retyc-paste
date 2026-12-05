@@ -164,10 +164,10 @@ func (s *Server) ready(ctx context.Context) error {
 	return s.readyErr
 }
 
-// clientKey returns the rate limit key of the request's client.
-func (s *Server) clientKey(r *http.Request) string {
+// clientAddr returns the address the request's client is rate-limited by.
+func (s *Server) clientAddr(r *http.Request) netip.Addr {
 	s.warnUntrustedForwarding(r)
-	return ratelimit.Key(s.resolver.ClientIP(r))
+	return s.resolver.ClientIP(r)
 }
 
 // warnUntrustedForwarding logs once when a loopback or private peer sends
@@ -220,8 +220,8 @@ func (s *Server) limiterName(lim *ratelimit.Limiter) string {
 }
 
 // allow applies a rate limiter and writes a 429 response when exhausted.
-func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, key string) bool {
-	ok, retry := lim.Allow(key)
+func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, client netip.Addr) bool {
+	ok, retry := lim.AllowAddr(client)
 	if !ok {
 		s.metrics.RateLimited(s.limiterName(lim))
 		w.Header().Set("Retry-After", retryAfter(retry))

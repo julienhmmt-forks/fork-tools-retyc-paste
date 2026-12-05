@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -18,11 +19,11 @@ import (
 )
 
 // Internal headers set by the /mcp middleware so that tool handlers (which
-// only see request headers) know the client and the public base URL. Values
-// sent by clients are always overwritten.
+// only see request headers) know the client address and the public base URL.
+// Values sent by clients are always overwritten.
 const (
-	hdrClientKey = "X-Retyc-Paste-Internal-Client"
-	hdrBaseURL   = "X-Retyc-Paste-Internal-Base"
+	hdrClientAddr = "X-Retyc-Paste-Internal-Client"
+	hdrBaseURL    = "X-Retyc-Paste-Internal-Base"
 )
 
 func (s *Server) mcpHandler() http.Handler {
@@ -44,7 +45,7 @@ func (s *Server) mcpHandler() http.Handler {
 	})
 	cop := newCrossOriginProtection()
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set(hdrClientKey, s.clientKey(r))
+		r.Header.Set(hdrClientAddr, s.clientAddr(r).String())
 		r.Header.Set(hdrBaseURL, s.baseURL(r))
 		w.Header().Set("Cache-Control", "no-store")
 		h.ServeHTTP(w, r)
@@ -71,11 +72,7 @@ func (b *hostedBackend) toolError(ctx context.Context, err error) error {
 }
 
 func (b *hostedBackend) limit(req *mcp.CallToolRequest, lim *ratelimit.Limiter) error {
-	key := "unknown"
-	if req != nil && req.Extra != nil && req.Extra.Header != nil {
-		key = req.Extra.Header.Get(hdrClientKey)
-	}
-	if ok, retry := lim.Allow(key); !ok {
+	if ok, retry := lim.AllowAddr(clientOf(req)); !ok {
 		b.s.metrics.RateLimited(b.s.limiterName(lim))
 		return &paste.Error{
 			Status: http.StatusTooManyRequests, Code: "rate_limited",
@@ -83,6 +80,16 @@ func (b *hostedBackend) limit(req *mcp.CallToolRequest, lim *ratelimit.Limiter) 
 		}
 	}
 	return nil
+}
+
+// clientOf returns the client address the /mcp middleware resolved, or the
+// zero Addr (rate-limited as one "unknown" client) when it is missing.
+func clientOf(req *mcp.CallToolRequest) netip.Addr {
+	if req == nil || req.Extra == nil || req.Extra.Header == nil {
+		return netip.Addr{}
+	}
+	a, _ := netip.ParseAddr(req.Extra.Header.Get(hdrClientAddr))
+	return a
 }
 
 // observe records a tool call that started at start and returned err.

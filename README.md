@@ -150,6 +150,10 @@ Subcommands: `serve`, `purge`, `mcp`, `create` (reads stdin, prints the URL), `g
 `openapi` (prints the OpenAPI document), `version`. The API is described by
 [`api/openapi.json`](api/openapi.json), also served at `/api/v1/openapi.json`.
 Behind a reverse proxy, set `RETYC_PASTE_TRUSTED_PROXIES` so rate limiting sees real client IPs.
+The proxy must set `X-Forwarded-For` itself (nginx: `proxy_set_header X-Forwarded-For
+$proxy_add_x_forwarded_for;`): it takes precedence over `X-Real-IP`, so a proxy that only sets
+`X-Real-IP` and passes the client's own `X-Forwarded-For` through lets clients choose their address.
+Limits are per IPv4 address or IPv6 /64; an IPv6 /48 as a whole gets 8 times the per-client budget.
 
 ### Health probes and metrics
 

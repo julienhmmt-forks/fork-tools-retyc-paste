@@ -233,8 +233,12 @@ type Store interface {
 ## 6. Limits, expiration, purge
 
 - Rate limiting: token bucket per client IP, separate buckets for create and read,
-  configurable rate and burst; IPv6 grouped by /64. Client IP from `X-Forwarded-For` /
-  `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list). Idle buckets evicted.
+  configurable rate and burst; IPv6 grouped by /64. An IPv6 client must also pass a bucket
+  shared by its whole /48, 8 times the per-client rate and burst, checked first: a site that
+  rotates through its networks is refused without getting a new bucket each time. Client IP
+  from `X-Forwarded-For` / `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list);
+  `X-Forwarded-For` wins when both are present, so the proxy must set (or append to) it and
+  never pass the client's own value through. Idle buckets evicted.
 - Expired pastes are never served (checked on read) and removed by a background purge every
   `purge_interval` (default 10m, `0` disables) and by `retyc-paste purge` (for cron/systemd timers).
 
