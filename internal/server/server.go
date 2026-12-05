@@ -44,6 +44,7 @@ type Server struct {
 	version   string
 	resolver  *ratelimit.Resolver
 	createLim *ratelimit.Limiter
+	globalLim *ratelimit.Limiter // creations of all clients together (one bucket)
 	readLim   *ratelimit.Limiter
 	mcpLim    *ratelimit.Limiter // hosted MCP get_paste (server-side decryption)
 	// decryptSem bounds concurrent hosted MCP decryptions (PBKDF2 + up to
@@ -95,6 +96,7 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 		version:   opts.Version,
 		resolver:  ratelimit.NewResolver(cfg.TrustedProxies),
 		createLim: ratelimit.New(cfg.RateCreate.PerSecond(), cfg.RateCreate.Burst),
+		globalLim: ratelimit.New(cfg.RateCreateGlobal.PerSecond(), cfg.RateCreateGlobal.Burst),
 		readLim:   ratelimit.New(cfg.RateRead.PerSecond(), cfg.RateRead.Burst),
 		mcpLim:    ratelimit.New(cfg.RateMCP.PerSecond(), cfg.RateMCP.Burst),
 		static:    st,
@@ -105,7 +107,7 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 		return nil, fmt.Errorf("server: openapi: %w", err)
 	}
 	s.openapiETag = newVariant(s.openapi, "").etag
-	for _, lim := range []*ratelimit.Limiter{s.createLim, s.readLim, s.mcpLim} {
+	for _, lim := range []*ratelimit.Limiter{s.createLim, s.globalLim, s.readLim, s.mcpLim} {
 		s.metrics.TrackLimiter(s.limiterName(lim), lim.Len)
 	}
 	mux := http.NewServeMux()
@@ -210,6 +212,8 @@ func (s *Server) limiterName(lim *ratelimit.Limiter) string {
 	switch lim {
 	case s.createLim:
 		return "create"
+	case s.globalLim:
+		return "create_global"
 	case s.readLim:
 		return "read"
 	case s.mcpLim:
@@ -223,11 +227,33 @@ func (s *Server) limiterName(lim *ratelimit.Limiter) string {
 func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, client netip.Addr) bool {
 	ok, retry := lim.AllowAddr(client)
 	if !ok {
-		s.metrics.RateLimited(s.limiterName(lim))
-		w.Header().Set("Retry-After", retryAfter(retry))
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
+		s.tooMany(w, lim, retry)
 	}
 	return ok
+}
+
+func (s *Server) tooMany(w http.ResponseWriter, lim *ratelimit.Limiter, retry time.Duration) {
+	s.metrics.RateLimited(s.limiterName(lim))
+	w.Header().Set("Retry-After", retryAfter(retry))
+	writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
+}
+
+// globalKey is the single bucket of globalLim.
+const globalKey = "all"
+
+// takeCreate consumes a creation for client: one token of its own bucket,
+// then one of the global budget shared by every client, which caps how fast
+// the storage can grow whatever the number of addresses used. The client
+// bucket comes first, so a client over its own limit does not eat the global
+// budget. It returns the limiter that refused, nil when the creation may go on.
+func (s *Server) takeCreate(client netip.Addr) (*ratelimit.Limiter, time.Duration) {
+	if ok, retry := s.createLim.AllowAddr(client); !ok {
+		return s.createLim, retry
+	}
+	if ok, retry := s.globalLim.Allow(globalKey); !ok {
+		return s.globalLim, retry
+	}
+	return nil, 0
 }
 
 func retryAfter(d time.Duration) string {

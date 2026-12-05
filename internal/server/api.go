@@ -100,7 +100,8 @@ func decodeB64(s string) ([]byte, bool) {
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(w, s.createLim, s.clientAddr(r)) {
+	if lim, retry := s.takeCreate(s.clientAddr(r)); lim != nil {
+		s.tooMany(w, lim, retry)
 		return
 	}
 	switch requestMediaType(r) {

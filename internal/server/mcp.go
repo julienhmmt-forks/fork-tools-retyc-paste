@@ -73,13 +73,17 @@ func (b *hostedBackend) toolError(ctx context.Context, err error) error {
 
 func (b *hostedBackend) limit(req *mcp.CallToolRequest, lim *ratelimit.Limiter) error {
 	if ok, retry := lim.AllowAddr(clientOf(req)); !ok {
-		b.s.metrics.RateLimited(b.s.limiterName(lim))
-		return &paste.Error{
-			Status: http.StatusTooManyRequests, Code: "rate_limited",
-			Message: "rate limited: retry in " + retryAfter(retry) + "s",
-		}
+		return b.tooMany(lim, retry)
 	}
 	return nil
+}
+
+func (b *hostedBackend) tooMany(lim *ratelimit.Limiter, retry time.Duration) error {
+	b.s.metrics.RateLimited(b.s.limiterName(lim))
+	return &paste.Error{
+		Status: http.StatusTooManyRequests, Code: "rate_limited",
+		Message: "rate limited: retry in " + retryAfter(retry) + "s",
+	}
 }
 
 // clientOf returns the client address the /mcp middleware resolved, or the
@@ -124,8 +128,8 @@ func formatTime(t *time.Time) string {
 
 func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in mcptools.CreateInput) (out *mcptools.CreateOutput, err error) {
 	defer func(start time.Time) { b.observe("create_paste", start, err) }(time.Now())
-	if err := b.limit(req, b.s.createLim); err != nil {
-		return nil, err
+	if lim, retry := b.s.takeCreate(clientOf(req)); lim != nil {
+		return nil, b.tooMany(lim, retry)
 	}
 	c, err := b.s.svc.CreatePlain(ctx, paste.PlainInput{
 		Text:             in.Text,

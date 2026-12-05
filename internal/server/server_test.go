@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1121,6 +1122,34 @@ func TestMCPGetPasteRateLimited(t *testing.T) {
 		if res.IsError != wantErr || (wantErr && !strings.Contains(toolText(res), "rate limited")) {
 			t.Fatalf("call %d: IsError = %v %s", i, res.IsError, toolText(res))
 		}
+	}
+}
+
+// The global budget is shared by every client, on the REST API and /mcp alike.
+func TestCreateGlobalRate(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.RateCreateGlobal = config.Rate{Events: 2, Every: time.Hour, Burst: 2} }, nil)
+	body, _ := encrypted(t, "x", "", false, "")
+	for i, want := range []int{201, 201, 429} {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/pastes", bytes.NewReader(mustJSON(t, body)))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = "198.51.100." + strconv.Itoa(i+1) + ":1234" // a new client each time
+		w := httptest.NewRecorder()
+		e.srv.ServeHTTP(w, r)
+		if w.Code != want || (want == 429 && w.Header().Get("Retry-After") == "") {
+			t.Fatalf("create %d = %d, want %d", i, w.Code, want)
+		}
+	}
+	cs, _ := mcpSession(t, e)
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError || !strings.Contains(toolText(res), "rate limited") {
+		t.Fatalf("mcp create over the global budget: %s", toolText(res))
+	}
+	// Reads are not creations.
+	if w := e.do(t, "GET", "/api/v1/config", nil, nil); w.Code != 200 {
+		t.Fatalf("config = %d", w.Code)
 	}
 }
 

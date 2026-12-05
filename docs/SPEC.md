@@ -179,7 +179,7 @@ User-Agent, a key, a password or a delete token.
 - `retyc_paste_store_operation_duration_seconds{op,result}`: histogram of storage calls, `op` is
   `create`, `get`, `take`, `delete`, `purge` or `ping`, `result` is `ok`, `not_found`, `exists`,
   `canceled` or `error`. The backend is the `storage` label of `build_info`.
-- `retyc_paste_ratelimit_rejected_total{limiter}` (`create`, `read`, `mcp`) and
+- `retyc_paste_ratelimit_rejected_total{limiter}` (`create`, `create_global`, `read`, `mcp`) and
   `retyc_paste_ratelimit_tracked_clients{limiter}` (clients held in memory, read at scrape time).
 - `retyc_paste_mcp_tool_calls_total{tool,result}` and `retyc_paste_mcp_tool_call_duration_seconds{tool}`:
   hosted `/mcp` only, `result` is `ok`, a stable error code (`rate_limited`, `busy`, `not_found`,
@@ -239,6 +239,10 @@ type Store interface {
   from `X-Forwarded-For` / `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list);
   `X-Forwarded-For` wins when both are present, so the proxy must set (or append to) it and
   never pass the client's own value through. Idle buckets evicted.
+- Creations (REST and hosted MCP) also draw from one bucket shared by all clients,
+  `rate_create_global` (default `1000/h`, burst = the whole window, `0` disables), checked after
+  the client's own bucket: it caps how fast the storage can grow whatever the number of
+  addresses used. Refused with the same 429 `rate_limited`.
 - Expired pastes are never served (checked on read) and removed by a background purge every
   `purge_interval` (default 10m, `0` disables) and by `retyc-paste purge` (for cron/systemd timers).
 
@@ -264,7 +268,7 @@ Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form)
 `LISTEN` (`:8080`), `METRICS_LISTEN` (`127.0.0.1:9090`, `off` disables probes and metrics; the container image sets `:9090`), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
 `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
 `S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (128 KiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
-`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (`2/m`: one paste every 30 s), `RATE_CREATE_BURST` (`2`),
+`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (`2/m`: one paste every 30 s), `RATE_CREATE_BURST` (`2`), `RATE_CREATE_GLOBAL` (`1000/h`),
 `RATE_READ` (`120/m`), `RATE_READ_BURST`, `RATE_MCP` (`10/m`), `RATE_MCP_BURST`,
 `TRUSTED_PROXIES`, `PURGE_INTERVAL`, `MCP_ENABLED`, `MCP_MAX_CONCURRENT` (`4`),
 `WEBMCP_ORIGIN_TRIAL`, `CSP`, `HEAD_SCRIPT`, `HEAD_SCRIPT_ATTRS`, `LOG_LEVEL`, `LOG_FORMAT` (`text`|`json`). `PUBLIC_URL` is an origin (no path).

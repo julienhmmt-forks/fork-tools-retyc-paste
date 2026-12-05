@@ -131,6 +131,7 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | `RETYC_PASTE_ALLOW_SERVER_ENCRYPTION` | `true` | Accept plaintext and encrypt server-side (API/MCP) |
 | `RETYC_PASTE_RATE_CREATE` | `2/m` | Create (and delete) rate per client IP (one every 30 s), `0` disables |
 | `RETYC_PASTE_RATE_CREATE_BURST` | `2` | Create burst |
+| `RETYC_PASTE_RATE_CREATE_GLOBAL` | `1000/h` | Create rate of all clients together: caps storage growth (about 128 MiB/h at the default size), `0` disables |
 | `RETYC_PASTE_RATE_READ` | `120/m` | Read rate per client IP, `0` disables |
 | `RETYC_PASTE_RATE_READ_BURST` | `30` | Read burst |
 | `RETYC_PASTE_RATE_MCP` | `10/m` | Hosted MCP `get_paste` rate per client IP (server-side decryption) |

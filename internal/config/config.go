@@ -88,6 +88,7 @@ type Config struct {
 	AllowNever            bool
 	AllowServerEncryption bool
 	RateCreate            Rate
+	RateCreateGlobal      Rate // creations of all clients together
 	RateRead              Rate
 	RateMCP               Rate // hosted MCP get_paste (server-side decryption)
 	MCPMaxConcurrent      int  // concurrent hosted MCP decryptions
@@ -155,6 +156,7 @@ var keys = []key{
 	{"allow_server_encryption", "true", "accept plaintext and encrypt it server-side"},
 	{"rate_create", "2/m", "create rate per client IP (N/s, N/m, N/h; 0 disables)"},
 	{"rate_create_burst", "2", "create burst"},
+	{"rate_create_global", "1000/h", "create rate of all clients together, a cap on storage growth (N/s, N/m, N/h; 0 disables)"},
 	{"rate_read", "120/m", "read rate per client IP (N/s, N/m, N/h; 0 disables)"},
 	{"rate_read_burst", "30", "read burst"},
 	{"rate_mcp", "10/m", "hosted MCP get_paste rate per client IP (server-side decryption; N/s, N/m, N/h; 0 disables)"},
@@ -393,6 +395,11 @@ func Parse(raw map[string]string) (*Config, error) {
 		fail("rate_create", err)
 	}
 	c.RateCreate.Burst = integer("rate_create_burst")
+	if c.RateCreateGlobal, err = ParseRate(get("rate_create_global")); err != nil {
+		fail("rate_create_global", err)
+	}
+	// No burst setting: the whole window may be used at once.
+	c.RateCreateGlobal.Burst = c.RateCreateGlobal.Events
 	if c.RateRead, err = ParseRate(get("rate_read")); err != nil {
 		fail("rate_read", err)
 	}

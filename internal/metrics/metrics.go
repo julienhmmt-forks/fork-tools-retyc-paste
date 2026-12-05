@@ -146,7 +146,7 @@ func New(opts Options) *Metrics {
 	}
 	m.rateLimited = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace, Subsystem: "ratelimit", Name: "rejected_total",
-		Help: "Requests refused by a rate limiter (create, read, mcp).",
+		Help: "Requests refused by a rate limiter (create, create_global, read, mcp).",
 	}, []string{"limiter"})
 	m.mcpCalls = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace, Subsystem: "mcp", Name: "tool_calls_total",

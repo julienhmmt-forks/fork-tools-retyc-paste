@@ -28,6 +28,9 @@ func TestDefault(t *testing.T) {
 	if c.RateCreate.Events != 2 || c.RateCreate.Every != time.Minute || c.RateCreate.Burst != 2 {
 		t.Fatalf("rate create = %+v", c.RateCreate)
 	}
+	if g := c.RateCreateGlobal; g.Events != 1000 || g.Every != time.Hour || g.Burst != 1000 {
+		t.Fatalf("rate create global = %+v", g)
+	}
 	if c.RateMCP.Events != 10 || c.RateMCP.Every != time.Minute || c.RateMCP.Burst != 5 || c.MCPMaxConcurrent != 4 {
 		t.Fatalf("mcp limits = %+v %d", c.RateMCP, c.MCPMaxConcurrent)
 	}
