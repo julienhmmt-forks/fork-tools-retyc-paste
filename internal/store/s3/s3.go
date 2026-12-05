@@ -468,13 +468,21 @@ func (s *Store) purgeClaimed(ctx context.Context, id string) (bool, error) {
 }
 
 // Ping implements store.Store.
+//
+// It lists at most one key under the prefix instead of a HeadBucket: the
+// store only needs object permissions, and some providers (Scaleway with
+// object-only IAM permission sets) deny HeadBucket to such credentials.
 func (s *Store) Ping(ctx context.Context) error {
-	ok, err := s.c.BucketExists(ctx, s.bucket)
-	if err != nil {
-		return fmt.Errorf("s3 store: %w", err)
-	}
-	if !ok {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // stops minio-go's listing goroutine after the first page
+	obj, ok := <-s.c.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: s.prefix, MaxKeys: 1})
+	switch {
+	case !ok: // empty bucket or prefix
+		return nil
+	case errCode(obj.Err) == minio.NoSuchBucket:
 		return fmt.Errorf("s3 store: bucket %q does not exist", s.bucket)
+	case obj.Err != nil:
+		return fmt.Errorf("s3 store: %w", obj.Err)
 	}
 	return nil
 }

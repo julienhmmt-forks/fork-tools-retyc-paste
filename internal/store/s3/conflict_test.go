@@ -111,3 +111,36 @@ func TestTakeClaimConflictIsNotFound(t *testing.T) {
 		t.Fatalf("take: %v, want ErrNotFound", err)
 	}
 }
+
+// Ping must only need object permissions: a provider that denies HeadBucket
+// and GetBucketLocation (Scaleway with object-only IAM) still pings fine.
+func TestPingWithObjectPermissionsOnly(t *testing.T) {
+	s := newFakeStore(t, func(r *http.Request) *http.Response {
+		if r.Method != http.MethodGet || r.URL.Query().Has("location") || r.URL.Query().Get("list-type") != "2" {
+			return xmlError(http.StatusForbidden, "AccessDenied")
+		}
+		body := `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>bucket</Name><KeyCount>0</KeyCount><MaxKeys>1</MaxKeys><IsTruncated>false</IsTruncated></ListBucketResult>`
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Status:        "200 OK",
+			Header:        http.Header{"Content-Type": {"application/xml"}},
+			Body:          io.NopCloser(strings.NewReader(body)),
+			ContentLength: int64(len(body)),
+		}
+	})
+	if err := s.Ping(t.Context()); err != nil {
+		t.Fatalf("ping: %v", err)
+	}
+}
+
+func TestPingErrors(t *testing.T) {
+	s := newFakeStore(t, func(*http.Request) *http.Response { return xmlError(http.StatusNotFound, minio.NoSuchBucket) })
+	if err := s.Ping(t.Context()); err == nil || !strings.Contains(err.Error(), `bucket "bucket" does not exist`) {
+		t.Errorf("ping missing bucket: %v", err)
+	}
+	s = newFakeStore(t, func(*http.Request) *http.Response { return xmlError(http.StatusForbidden, "AccessDenied") })
+	var resp minio.ErrorResponse
+	if err := s.Ping(t.Context()); !errors.As(err, &resp) || resp.Code != "AccessDenied" {
+		t.Errorf("ping denied: %v, want AccessDenied", err)
+	}
+}
