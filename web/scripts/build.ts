@@ -153,7 +153,7 @@ const pages: Page[] = [
     src: "index",
     out: "index.html",
     path: "/",
-    title: "Encrypted pastebin for humans and AI — retyc-paste",
+    title: "Encrypted text sharing for humans and AI — retyc-paste",
     description:
       "Zero-knowledge encrypted pastebin: share code, logs and notes securely, burn after reading. A PrivateBin alternative with MCP for AI assistants.",
     jsonld: () => [
