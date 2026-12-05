@@ -19,6 +19,7 @@ import (
 
 	"github.com/retyc/retyc-paste/internal/config"
 	"github.com/retyc/retyc-paste/internal/crypto"
+	"github.com/retyc/retyc-paste/internal/metrics"
 	"github.com/retyc/retyc-paste/internal/store"
 )
 
@@ -90,10 +91,11 @@ func HashToken(token string) string {
 
 // Service implements paste operations on top of a store.
 type Service struct {
-	store store.Store
-	cfg   *config.Config
-	log   *slog.Logger
-	now   func() time.Time
+	store   store.Store
+	cfg     *config.Config
+	log     *slog.Logger
+	metrics *metrics.Metrics // nil: no metrics
+	now     func() time.Time
 }
 
 // NewService returns a Service. log may be nil.
@@ -103,6 +105,9 @@ func NewService(s store.Store, cfg *config.Config, log *slog.Logger) *Service {
 	}
 	return &Service{store: s, cfg: cfg, log: log, now: time.Now}
 }
+
+// SetMetrics makes the service record its metrics in m (nil disables them).
+func (s *Service) SetMetrics(m *metrics.Metrics) { s.metrics = m }
 
 // SetClock overrides the clock (tests only).
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
@@ -250,6 +255,11 @@ func (s *Service) save(ctx context.Context, in EncryptedInput, key []byte) (*Cre
 	if err != nil {
 		return nil, fmt.Errorf("paste: create: %w", err)
 	}
+	expires := in.ExpiresIn
+	if expires == "" {
+		expires = s.cfg.DefaultExpiration
+	}
+	s.metrics.PasteCreated(key != nil, expires, in.BurnAfterReading, len(in.Ciphertext))
 	return &Created{ID: p.ID, Key: key, DeleteToken: token, ExpiresAt: exp}, nil
 }
 
@@ -271,7 +281,10 @@ func (s *Service) Peek(ctx context.Context, id string) (*store.Paste, error) {
 		return nil, s.mapStoreErr(err)
 	}
 	if p.Expired(s.now()) {
-		if err := s.store.Delete(ctx, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+		switch err := s.store.Delete(ctx, id); {
+		case err == nil:
+			s.metrics.PasteDeleted(metrics.DeleteExpired, 1)
+		case !errors.Is(err, store.ErrNotFound):
 			s.log.WarnContext(ctx, "lazy delete of expired paste failed", "err", err)
 		}
 		return nil, ErrNotFound
@@ -284,6 +297,26 @@ func (s *Service) Peek(ctx context.Context, id string) (*store.Paste, error) {
 // returned. This lets server-side decryption fail (wrong password) without
 // destroying the paste.
 func (s *Service) GetChecked(ctx context.Context, id string, check func(*store.Paste) error) (*store.Paste, error) {
+	p, err := s.getChecked(ctx, id, check)
+	if s.metrics != nil {
+		var pe *Error
+		switch {
+		case err == nil && p.BurnAfterRead:
+			s.metrics.PasteRead(metrics.ReadBurned)
+		case err == nil:
+			s.metrics.PasteRead(metrics.ReadOK)
+		case errors.Is(err, ErrNotFound):
+			s.metrics.PasteRead(metrics.ReadNotFound)
+		case errors.As(err, &pe):
+			s.metrics.PasteRead(metrics.ReadRejected)
+		default:
+			s.metrics.PasteRead(metrics.ReadError)
+		}
+	}
+	return p, err
+}
+
+func (s *Service) getChecked(ctx context.Context, id string, check func(*store.Paste) error) (*store.Paste, error) {
 	p, err := s.Peek(ctx, id)
 	if err != nil {
 		return nil, err
@@ -301,8 +334,10 @@ func (s *Service) GetChecked(ctx context.Context, id string, check func(*store.P
 		return nil, s.mapStoreErr(err)
 	}
 	if p.Expired(s.now()) {
+		s.metrics.PasteDeleted(metrics.DeleteExpired, 1)
 		return nil, ErrNotFound
 	}
+	s.metrics.PasteDeleted(metrics.DeleteBurn, 1)
 	return p, nil
 }
 
@@ -331,7 +366,11 @@ func (s *Service) Delete(ctx context.Context, id, token string) error {
 	if subtle.ConstantTimeCompare(got, want) != 1 {
 		return ErrNotFound
 	}
-	return s.mapStoreErr(s.store.Delete(ctx, id))
+	if err := s.store.Delete(ctx, id); err != nil {
+		return s.mapStoreErr(err)
+	}
+	s.metrics.PasteDeleted(metrics.DeleteToken, 1)
+	return nil
 }
 
 // Decrypt decrypts a stored paste with its key and optional password. The
@@ -340,6 +379,15 @@ func (s *Service) Delete(ctx context.Context, id, token string) error {
 // too_large after reading at most max_size+1 bytes, so the memory used per
 // call is bounded by max_size whatever the stored ciphertext holds.
 func (s *Service) Decrypt(p *store.Paste, key []byte, password string) (string, error) {
+	text, err := s.decrypt(p, key, password)
+	var pe *Error
+	if errors.As(err, &pe) {
+		s.metrics.DecryptFailed(pe.Code)
+	}
+	return text, err
+}
+
+func (s *Service) decrypt(p *store.Paste, key []byte, password string) (string, error) {
 	if p.Password && password == "" {
 		return "", newError(http.StatusBadRequest, "password_required", "this paste is protected by a password")
 	}
@@ -367,7 +415,10 @@ func (s *Service) Decrypt(p *store.Paste, key []byte, password string) (string, 
 
 // Purge removes expired pastes once.
 func (s *Service) Purge(ctx context.Context) (int, error) {
-	return s.store.Purge(ctx, s.now())
+	start := time.Now()
+	n, err := s.store.Purge(ctx, s.now())
+	s.metrics.PurgeDone(time.Since(start), n, err)
+	return n, err
 }
 
 // RunPurger purges every interval until ctx is done. A zero interval returns immediately.

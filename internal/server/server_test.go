@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,16 +23,18 @@ import (
 
 	"github.com/retyc/retyc-paste/internal/config"
 	"github.com/retyc/retyc-paste/internal/crypto"
+	"github.com/retyc/retyc-paste/internal/metrics"
 	"github.com/retyc/retyc-paste/internal/paste"
 	"github.com/retyc/retyc-paste/internal/store"
 	"github.com/retyc/retyc-paste/internal/store/local"
 )
 
 type env struct {
-	srv   *Server
-	svc   *paste.Service
-	store store.Store
-	clock *time.Time
+	srv     *Server
+	svc     *paste.Service
+	store   store.Store
+	metrics *metrics.Metrics
+	clock   *time.Time
 }
 
 func newEnv(t *testing.T, mutate func(*config.Config), static fstest.MapFS) *env {
@@ -47,15 +50,17 @@ func newEnv(t *testing.T, mutate func(*config.Config), static fstest.MapFS) *env
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := paste.NewService(st, cfg, nil)
+	m := metrics.New(metrics.Options{Version: "1.2.3", Storage: "local", MaxSize: cfg.MaxSize})
+	svc := paste.NewService(m.InstrumentStore(st), cfg, nil)
+	svc.SetMetrics(m)
 	now := time.Now()
-	e := &env{svc: svc, store: st, clock: &now}
+	e := &env{svc: svc, store: st, metrics: m, clock: &now}
 	svc.SetClock(func() time.Time { return *e.clock })
 	var fsys fstest.MapFS
 	if static != nil {
 		fsys = static
 	}
-	srv, err := New(svc, Options{Version: "1.2.3", Static: fsys})
+	srv, err := New(svc, Options{Version: "1.2.3", Static: fsys, Metrics: e.metrics})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +394,23 @@ func TestRateLimit(t *testing.T) {
 	if w := e.do(t, "GET", "/api/v1/pastes/"+id, nil, nil); w.Code != 429 {
 		t.Fatalf("second read: %d", w.Code)
 	}
+	assertMetrics(t, e.scrape(t),
+		`retyc_paste_ratelimit_rejected_total{limiter="create"} 1`,
+		`retyc_paste_ratelimit_rejected_total{limiter="read"} 1`,
+		`retyc_paste_ratelimit_rejected_total{limiter="mcp"} 0`,
+		`retyc_paste_ratelimit_tracked_clients{limiter="create"} 2`,
+		`retyc_paste_ratelimit_tracked_clients{limiter="read"} 1`,
+	)
+}
+
+// assertMetrics fails for each wanted line missing from a /metrics page.
+func assertMetrics(t *testing.T, body string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(body, w+"\n") {
+			t.Errorf("/metrics lacks %q", w)
+		}
+	}
 }
 
 func mustJSON(t *testing.T, v any) []byte {
@@ -449,6 +471,135 @@ func TestHealth(t *testing.T) {
 	}
 	if c := get(metrics, "/healthz"); c != 200 {
 		t.Errorf("healthz while draining = %d, want 200", c)
+	}
+}
+
+// scrape returns the /metrics page of the private listener.
+func (e *env) scrape(t *testing.T) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	e.srv.MetricsHandler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /metrics = %d", w.Code)
+	}
+	return w.Body.String()
+}
+
+func TestMetricsEndpoint(t *testing.T) {
+	e := newEnv(t, nil, nil)
+	body := e.scrape(t)
+	for _, want := range []string{
+		"go_goroutines ",
+		"process_start_time_seconds ",
+		`retyc_paste_build_info{goversion="` + runtime.Version() + `",storage="local",version="1.2.3"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics lacks %q", want)
+		}
+	}
+	// Metrics live on the private listener only.
+	if w := e.do(t, "GET", "/metrics", nil, nil); w.Code != http.StatusNotFound {
+		t.Errorf("public /metrics = %d, want 404", w.Code)
+	}
+	// No Metrics option: no /metrics route.
+	srv, err := New(e.svc, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	srv.MetricsHandler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/metrics", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("/metrics without Metrics = %d, want 404", w.Code)
+	}
+}
+
+func TestMetricsHTTP(t *testing.T) {
+	e := newEnv(t, nil, nil)
+	e.do(t, "GET", "/api/v1/config", nil, nil)
+	e.do(t, "GET", "/api/v1/pastes/AbC123xYz789", nil, nil)
+	e.do(t, "GET", "/api/v1/pastes/ZZZ123xYz789", nil, nil)
+	e.do(t, "BREW", "/api/v1/config", nil, nil)
+	body := e.scrape(t)
+	for _, want := range []string{
+		`retyc_paste_http_requests_total{code="200",method="GET",route="/api/v1/config"} 1`,
+		// The route label is the pattern, never the paste id.
+		`retyc_paste_http_requests_total{code="404",method="GET",route="/api/v1/pastes/{id}"} 2`,
+		`retyc_paste_http_requests_total{code="405",method="other",route="/api/v1/config"} 1`,
+		`retyc_paste_http_request_duration_seconds_count{method="GET",route="/api/v1/config"} 1`,
+		"retyc_paste_http_requests_in_flight 0",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "AbC123xYz789") || strings.Contains(body, "BREW") {
+		t.Error("/metrics leaks a client-chosen value")
+	}
+}
+
+func TestMetricsPastes(t *testing.T) {
+	e := newEnv(t, nil, nil)
+	create := func(burn bool, expires string) createResponse {
+		t.Helper()
+		body, _ := encrypted(t, "x", "", burn, expires)
+		return decode[createResponse](t, e.do(t, "POST", "/api/v1/pastes", body, nil))
+	}
+	kept := create(false, "1h")
+	e.do(t, "GET", "/api/v1/pastes/"+kept.ID, nil, nil)
+	e.do(t, "GET", "/api/v1/pastes/"+create(true, "1h").ID, nil, nil)
+	e.do(t, "DELETE", "/api/v1/pastes/"+kept.ID, nil, map[string]string{"X-Delete-Token": kept.DeleteToken})
+	e.do(t, "GET", "/api/v1/pastes/"+kept.ID, nil, nil)
+
+	// Server-side encryption with the default expiration, then a wrong key.
+	w := e.do(t, "POST", "/api/v1/pastes", "secret", map[string]string{"Content-Type": "text/plain", "Accept": "application/json"})
+	plain := decode[createResponse](t, w)
+	p, err := e.svc.Peek(t.Context(), plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, _ := crypto.NewKey()
+	if _, err := e.svc.Decrypt(p, wrong, ""); err == nil {
+		t.Fatal("decrypt with a wrong key succeeded")
+	}
+
+	// One expired paste removed on access, one by the purge.
+	lazy := create(false, "5m")
+	create(false, "5m")
+	*e.clock = e.clock.Add(10 * time.Minute)
+	e.do(t, "GET", "/api/v1/pastes/"+lazy.ID, nil, nil)
+	if _, err := e.svc.Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	body := e.scrape(t)
+	for _, want := range []string{
+		`retyc_paste_pastes_created_total{burn="false",encryption="client",expires="1h"} 1`,
+		`retyc_paste_pastes_created_total{burn="true",encryption="client",expires="1h"} 1`,
+		`retyc_paste_pastes_created_total{burn="false",encryption="client",expires="5m"} 2`,
+		`retyc_paste_pastes_created_total{burn="false",encryption="server",expires="1d"} 1`,
+		"retyc_paste_paste_size_bytes_count 5",
+		`retyc_paste_pastes_read_total{result="ok"} 1`,
+		`retyc_paste_pastes_read_total{result="burned"} 1`,
+		`retyc_paste_pastes_read_total{result="not_found"} 2`,
+		`retyc_paste_pastes_read_total{result="error"} 0`,
+		`retyc_paste_pastes_deleted_total{reason="token"} 1`,
+		`retyc_paste_pastes_deleted_total{reason="burn"} 1`,
+		`retyc_paste_pastes_deleted_total{reason="expired"} 1`,
+		`retyc_paste_pastes_deleted_total{reason="purge"} 1`,
+		`retyc_paste_decrypt_failures_total{reason="decryption_failed"} 1`,
+		`retyc_paste_purge_runs_total{result="ok"} 1`,
+		"retyc_paste_purge_duration_seconds_count 1",
+		`retyc_paste_store_operation_duration_seconds_count{op="purge",result="ok"} 1`,
+		`retyc_paste_store_operation_duration_seconds_count{op="take",result="ok"} 1`,
+		`retyc_paste_store_operation_duration_seconds_count{op="delete",result="ok"} 2`,
+		`retyc_paste_store_operation_duration_seconds_count{op="get",result="not_found"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "retyc_paste_purge_last_success_timestamp_seconds 0\n") {
+		t.Error("purge_last_success_timestamp_seconds not set")
 	}
 }
 
@@ -792,6 +943,20 @@ func TestMCP(t *testing.T) {
 	if res := call("get_paste", map[string]any{"url": ts.URL + "/p/AbC123xYz789"}); !res.IsError {
 		t.Fatal("expected missing key error")
 	}
+	assertMetrics(t, e.scrape(t),
+		`retyc_paste_mcp_tool_calls_total{result="ok",tool="create_paste"} 1`,
+		`retyc_paste_mcp_tool_calls_total{result="ok",tool="get_paste"} 1`,
+		`retyc_paste_mcp_tool_calls_total{result="decryption_failed",tool="get_paste"} 1`,
+		`retyc_paste_mcp_tool_calls_total{result="password_required",tool="get_paste"} 1`,
+		`retyc_paste_mcp_tool_calls_total{result="not_found",tool="get_paste"} 1`,
+		`retyc_paste_mcp_tool_calls_total{result="invalid_url",tool="get_paste"} 1`,
+		`retyc_paste_mcp_tool_call_duration_seconds_count{tool="get_paste"} 5`,
+		`retyc_paste_pastes_created_total{burn="true",encryption="server",expires="1d"} 1`,
+		`retyc_paste_pastes_read_total{result="rejected"} 2`,
+		`retyc_paste_pastes_read_total{result="burned"} 1`,
+		`retyc_paste_decrypt_failures_total{reason="decryption_failed"} 1`,
+		`retyc_paste_decrypt_failures_total{reason="password_required"} 1`,
+	)
 }
 
 func TestMCPDisabled(t *testing.T) {
@@ -821,6 +986,10 @@ func TestMCPRateLimited(t *testing.T) {
 			t.Fatalf("call %d: IsError = %v", i, res.IsError)
 		}
 	}
+	assertMetrics(t, e.scrape(t),
+		`retyc_paste_mcp_tool_calls_total{result="rate_limited",tool="create_paste"} 1`,
+		`retyc_paste_ratelimit_rejected_total{limiter="create"} 1`,
+	)
 }
 
 func TestOpenAPIEndpoint(t *testing.T) {

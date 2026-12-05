@@ -19,6 +19,7 @@ import (
 
 	"github.com/retyc/retyc-paste/api"
 	"github.com/retyc/retyc-paste/internal/config"
+	"github.com/retyc/retyc-paste/internal/metrics"
 	"github.com/retyc/retyc-paste/internal/paste"
 	"github.com/retyc/retyc-paste/internal/ratelimit"
 )
@@ -29,6 +30,9 @@ type Options struct {
 	Logger  *slog.Logger
 	// Static is the built frontend (the content of web/dist). May be nil.
 	Static fs.FS
+	// Metrics, if set, is served at /metrics on the private listener and
+	// records the request metrics.
+	Metrics *metrics.Metrics
 }
 
 // Server is the retyc-paste HTTP handler.
@@ -36,6 +40,7 @@ type Server struct {
 	cfg       *config.Config
 	svc       *paste.Service
 	log       *slog.Logger
+	metrics   *metrics.Metrics // nil: no metrics
 	version   string
 	resolver  *ratelimit.Resolver
 	createLim *ratelimit.Limiter
@@ -86,6 +91,7 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 		cfg:       cfg,
 		svc:       svc,
 		log:       log,
+		metrics:   opts.Metrics,
 		version:   opts.Version,
 		resolver:  ratelimit.NewResolver(cfg.TrustedProxies),
 		createLim: ratelimit.New(cfg.RateCreate.PerSecond(), cfg.RateCreate.Burst),
@@ -99,6 +105,9 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 		return nil, fmt.Errorf("server: openapi: %w", err)
 	}
 	s.openapiETag = newVariant(s.openapi, "").etag
+	for _, lim := range []*ratelimit.Limiter{s.createLim, s.readLim, s.mcpLim} {
+		s.metrics.TrackLimiter(s.limiterName(lim), lim.Len)
+	}
 	mux := http.NewServeMux()
 	s.routes(mux)
 	s.handler = s.recoverer(s.securityHeaders(s.accessLog(mux)))
@@ -196,10 +205,25 @@ func (s *Server) isTrustedProxy(a netip.Addr) bool {
 	return false
 }
 
+// limiterName is the metrics label of one of the server's rate limiters.
+func (s *Server) limiterName(lim *ratelimit.Limiter) string {
+	switch lim {
+	case s.createLim:
+		return "create"
+	case s.readLim:
+		return "read"
+	case s.mcpLim:
+		return "mcp"
+	default:
+		return "other"
+	}
+}
+
 // allow applies a rate limiter and writes a 429 response when exhausted.
 func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, key string) bool {
 	ok, retry := lim.Allow(key)
 	if !ok {
+		s.metrics.RateLimited(s.limiterName(lim))
 		w.Header().Set("Retry-After", retryAfter(retry))
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
 	}
@@ -295,16 +319,21 @@ func (w *statusWriter) Flush() {
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// accessLog logs one line per request. It never logs query strings, bodies,
-// URL fragments (never sent anyway), keys or delete tokens.
+// accessLog logs one line per request and records the request metrics. It
+// never logs query strings, bodies, URL fragments (never sent anyway), keys
+// or delete tokens. It must wrap the ServeMux directly: the route label is
+// read from r.Pattern, which the mux sets while routing.
 func (s *Server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		done := s.metrics.RequestStarted()
+		defer done()
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		if sw.status == 0 {
 			sw.status = http.StatusOK
 		}
+		s.metrics.ObserveRequest(r.Pattern, r.Method, sw.status, time.Since(start))
 		level := slog.LevelInfo
 		if sw.status >= 500 {
 			level = slog.LevelError
