@@ -264,6 +264,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Too many password-protected pastes are being encrypted server-side at once (`busy`): retry in a few seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }

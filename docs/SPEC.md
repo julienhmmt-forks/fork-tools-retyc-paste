@@ -54,7 +54,7 @@ never by appending the key to a server-supplied URL.
 
 Bodies are JSON, except the raw text create below. Errors (always JSON):
 `{"error": {"code": "<snake_case>", "message": "<text>"}}` with a proper HTTP status (400, 403,
-404, 405, 413, 415, 429, 500). 429 sets `Retry-After`.
+404, 405, 413, 415, 429, 500, 503). 429 sets `Retry-After`.
 
 Unsafe methods (`POST`, `DELETE`, and `/mcp`) are wrapped with Go's
 `http.CrossOriginProtection`: a browser request flagged cross-site by `Sec-Fetch-Site` (or,
@@ -85,6 +85,10 @@ default. `max_size` applies to the decoded ciphertext (encrypted mode) or to the
 {"id":"AbC123xYz789","url":"https://host/p/AbC123xYz789","delete_token":"<b64u>",
  "expires_at":"2026-12-05T10:00:00Z","server_encrypted":false}
 ```
+A plaintext creation with a password derives a key server-side (PBKDF2): at most
+`mcp_max_concurrent` of them (together with the hosted MCP decryptions) run at once, the
+others get 503 `busy`. This applies to the raw text body below and to the hosted `create_paste`.
+
 `url` is built from `PUBLIC_URL` (required in production; without it the request `Host` is
 used and a warning is logged at startup). With server-side encryption `url` includes `#<key>`
 and `server_encrypted` is `true`.

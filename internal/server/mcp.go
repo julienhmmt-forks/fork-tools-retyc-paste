@@ -55,12 +55,6 @@ func (s *Server) mcpHandler() http.Handler {
 
 type hostedBackend struct{ s *Server }
 
-// errBusy is returned when every hosted decryption slot is in use.
-var errBusy = &paste.Error{
-	Status: http.StatusServiceUnavailable, Code: "busy",
-	Message: "the server is busy decrypting other pastes: retry in a few seconds",
-}
-
 // toolError converts internal errors into safe tool errors.
 func (b *hostedBackend) toolError(ctx context.Context, err error) error {
 	var pe *paste.Error
@@ -131,7 +125,7 @@ func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in
 	if lim, retry := b.s.takeCreate(clientOf(req)); lim != nil {
 		return nil, b.tooMany(lim, retry)
 	}
-	c, err := b.s.svc.CreatePlain(ctx, paste.PlainInput{
+	c, err := b.s.createPlain(ctx, paste.PlainInput{
 		Text:             in.Text,
 		Password:         in.Password,
 		BurnAfterReading: in.BurnAfterReading,
@@ -186,8 +180,8 @@ func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mc
 		}
 	}
 	select {
-	case b.s.decryptSem <- struct{}{}:
-		defer func() { <-b.s.decryptSem }()
+	case b.s.kdfSem <- struct{}{}:
+		defer func() { <-b.s.kdfSem }()
 	default:
 		return nil, errBusy
 	}

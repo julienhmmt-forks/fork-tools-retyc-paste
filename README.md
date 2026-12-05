@@ -137,7 +137,7 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | `RETYC_PASTE_RATE_MCP` | `10/m` | Hosted MCP `get_paste` rate per client IP (server-side decryption) |
 | `RETYC_PASTE_RATE_MCP_BURST` | `5` | Hosted MCP `get_paste` burst |
 | `RETYC_PASTE_MCP_ENABLED` | `true` | Serve the hosted `/mcp` endpoint |
-| `RETYC_PASTE_MCP_MAX_CONCURRENT` | `4` | Concurrent hosted decryptions (extra calls fail fast with `busy`) |
+| `RETYC_PASTE_MCP_MAX_CONCURRENT` | `4` | Concurrent hosted decryptions and password-protected server-side encryptions (extra calls fail fast with `busy`) |
 | `RETYC_PASTE_TRUSTED_PROXIES` | | CIDR list allowed to set `X-Forwarded-For` / `X-Real-IP` |
 | `RETYC_PASTE_PURGE_INTERVAL` | `10m` | Background purge interval (`0` disables) |
 | `RETYC_PASTE_WEBMCP_ORIGIN_TRIAL` | | Comma-separated [Origin Trial](https://developer.chrome.com/docs/web-platform/origin-trials) tokens for WebMCP, sent as `Origin-Trial` headers on HTML pages |

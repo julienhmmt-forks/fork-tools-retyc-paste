@@ -1099,14 +1099,26 @@ func TestMCPGetPasteLimits(t *testing.T) {
 	}
 
 	// Every decryption slot busy: fail fast.
-	for range cap(e.srv.decryptSem) {
-		e.srv.decryptSem <- struct{}{}
+	for range cap(e.srv.kdfSem) {
+		e.srv.kdfSem <- struct{}{}
 	}
 	if res := call(map[string]any{"url": ok}); !res.IsError || !strings.Contains(toolText(res), "busy") {
 		t.Fatalf("saturated: %s", toolText(res))
 	}
-	for range cap(e.srv.decryptSem) {
-		<-e.srv.decryptSem
+	// So do creations that derive a key from a password, on /mcp and the
+	// REST API; those without a password do not need a slot.
+	busy, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "x", "password": "pw"}})
+	if err != nil || !busy.IsError || !strings.Contains(toolText(busy), "busy") {
+		t.Fatalf("saturated mcp create: %v %s", err, toolText(busy))
+	}
+	if w := e.do(t, "POST", "/api/v1/pastes", map[string]any{"text": "x", "password": "pw"}, nil); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("saturated create with password = %d", w.Code)
+	}
+	if w := e.do(t, "POST", "/api/v1/pastes", map[string]any{"text": "x"}, nil); w.Code != http.StatusCreated {
+		t.Fatalf("saturated create without password = %d", w.Code)
+	}
+	for range cap(e.srv.kdfSem) {
+		<-e.srv.kdfSem
 	}
 }
 

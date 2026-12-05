@@ -155,7 +155,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		created, err = s.svc.CreatePlain(r.Context(), paste.PlainInput{
+		created, err = s.createPlain(r.Context(), paste.PlainInput{
 			Text:             *req.Text,
 			Password:         password,
 			BurnAfterReading: req.BurnAfterReading,

@@ -47,11 +47,13 @@ type Server struct {
 	globalLim *ratelimit.Limiter // creations of all clients together (one bucket)
 	readLim   *ratelimit.Limiter
 	mcpLim    *ratelimit.Limiter // hosted MCP get_paste (server-side decryption)
-	// decryptSem bounds concurrent hosted MCP decryptions (PBKDF2 + up to
-	// max_size of output each); a full semaphore fails fast instead of queueing.
-	decryptSem chan struct{}
-	static     *static
-	handler    http.Handler
+	// kdfSem bounds the expensive server-side crypto running at once: hosted
+	// MCP decryptions (PBKDF2 + up to max_size of output each) and creations
+	// that derive a key from a password. A full semaphore fails fast (busy)
+	// instead of queueing.
+	kdfSem  chan struct{}
+	static  *static
+	handler http.Handler
 
 	openapi     []byte
 	openapiETag string
@@ -101,7 +103,7 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 		mcpLim:    ratelimit.New(cfg.RateMCP.PerSecond(), cfg.RateMCP.Burst),
 		static:    st,
 
-		decryptSem: make(chan struct{}, max(cfg.MCPMaxConcurrent, 1)),
+		kdfSem: make(chan struct{}, max(cfg.MCPMaxConcurrent, 1)),
 	}
 	if s.openapi, err = api.WithVersion(opts.Version); err != nil {
 		return nil, fmt.Errorf("server: openapi: %w", err)
@@ -236,6 +238,27 @@ func (s *Server) tooMany(w http.ResponseWriter, lim *ratelimit.Limiter, retry ti
 	s.metrics.RateLimited(s.limiterName(lim))
 	w.Header().Set("Retry-After", retryAfter(retry))
 	writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
+}
+
+// errBusy is returned when every kdfSem slot is in use.
+var errBusy = &paste.Error{
+	Status: http.StatusServiceUnavailable, Code: "busy",
+	Message: "the server is busy encrypting or decrypting other pastes: retry in a few seconds",
+}
+
+// createPlain is svc.CreatePlain, taking a kdfSem slot when a password has
+// to be derived (PBKDF2, 600 000 iterations): rate limits bound how often a
+// client asks for it, not how many run at the same time.
+func (s *Server) createPlain(ctx context.Context, in paste.PlainInput) (*paste.Created, error) {
+	if in.Password != "" {
+		select {
+		case s.kdfSem <- struct{}{}:
+			defer func() { <-s.kdfSem }()
+		default:
+			return nil, errBusy
+		}
+	}
+	return s.svc.CreatePlain(ctx, in)
 }
 
 // globalKey is the single bucket of globalLim.
