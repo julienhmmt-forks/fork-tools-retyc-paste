@@ -28,6 +28,10 @@ const (
 // build time. loadStatic replaces it with the configured public URL.
 const originPlaceholder = "%%ORIGIN%%"
 
+// versionPlaceholder is written by the frontend build where the server version
+// is shown (footer). loadStatic replaces it in root HTML pages.
+const versionPlaceholder = "%%VERSION%%"
+
 // extraTypes covers extensions missing from some mime tables.
 var extraTypes = map[string]string{
 	".webmanifest": "application/manifest+json",
@@ -69,9 +73,10 @@ func newVariant(data []byte, suffix string) variant {
 
 // loadStatic loads the built frontend into memory. origin (for example
 // "https://paste.example.com", or "" when the public URL is not configured)
-// replaces the origin placeholder in root text files; see withOrigin. head,
+// replaces the origin placeholder in root text files; see withOrigin. version
+// replaces the version placeholder in root HTML pages; see withVersion. head,
 // when not empty, is inserted before </head> in every root HTML page.
-func loadStatic(fsys fs.FS, origin, head string) (*static, error) {
+func loadStatic(fsys fs.FS, origin, version, head string) (*static, error) {
 	st := &static{files: make(map[string]*asset)}
 	if fsys == nil {
 		return st, nil
@@ -123,6 +128,9 @@ func loadStatic(fsys fs.FS, origin, head string) (*static, error) {
 	if err := st.withOrigin(origin); err != nil {
 		return nil, err
 	}
+	if err := st.withVersion(version); err != nil {
+		return nil, err
+	}
 	if err := st.withHead(head); err != nil {
 		return nil, err
 	}
@@ -153,6 +161,35 @@ func (st *static) withOrigin(origin string) error {
 		}
 	}
 	return nil
+}
+
+// withVersion replaces the version placeholder in root HTML pages with the
+// display form of version: "v1.2.3" for a release, as is otherwise ("dev").
+func (st *static) withVersion(version string) error {
+	placeholder := []byte(versionPlaceholder)
+	display := []byte(html.EscapeString(displayVersion(version)))
+	for name, a := range st.files {
+		if strings.HasPrefix(name, "assets/") || !strings.HasPrefix(a.ctype, "text/html") ||
+			!bytes.Contains(a.plain.data, placeholder) {
+			continue
+		}
+		if err := a.setData(bytes.ReplaceAll(a.plain.data, placeholder, display)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// displayVersion prefixes release versions with "v".
+func displayVersion(version string) string {
+	switch {
+	case version == "":
+		return "dev"
+	case version[0] >= '0' && version[0] <= '9':
+		return "v" + version
+	default:
+		return version
+	}
 }
 
 // withHead inserts head before the first </head> of every root HTML page.
