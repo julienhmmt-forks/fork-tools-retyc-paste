@@ -2,4 +2,5 @@
 
 package main
 
-const ttyPath = "CONIN$"
+// ttyPath is the controlling terminal (a variable so that tests can remove it).
+var ttyPath = "CONIN$"

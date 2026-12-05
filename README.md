@@ -112,7 +112,7 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | Variable | Default | Description |
 |---|---|---|
 | `RETYC_PASTE_LISTEN` | `:8080` | Listen address |
-| `RETYC_PASTE_METRICS_LISTEN` | `:9090` | Private listen address of the health probes and Prometheus metrics; never expose it. `off` disables |
+| `RETYC_PASTE_METRICS_LISTEN` | `127.0.0.1:9090` | Private listen address of the health probes and Prometheus metrics (the container image sets `:9090`); never expose it. `off` disables |
 | `RETYC_PASTE_PUBLIC_URL` | derived from requests | Public origin used in links, canonical URLs and the sitemap (no path). **Set it in production.** |
 | `RETYC_PASTE_STORAGE` | `local` | `local` or `s3` |
 | `RETYC_PASTE_DATA_DIR` | `./data` | Data directory (local storage) |
@@ -124,37 +124,43 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | `RETYC_PASTE_S3_SECRET_KEY` | | S3 secret key (env or YAML only, no flag) |
 | `RETYC_PASTE_S3_USE_PATH_STYLE` | `false` | Path-style addressing (RustFS, Garage, Ceph) |
 | `RETYC_PASTE_S3_INSECURE` | `false` | Skip S3 TLS certificate verification (logs a warning) |
-| `RETYC_PASTE_MAX_SIZE` | `1MiB` | Maximum paste size (bytes, `KiB`/`MiB` suffix) |
+| `RETYC_PASTE_MAX_SIZE` | `128KiB` | Maximum paste size (bytes, `KiB`/`MiB` suffix) |
 | `RETYC_PASTE_EXPIRATIONS` | `5m,1h,1d,1w,1mo` | Allowed expirations (`s`, `m`, `h`, `d`, `w`, `mo`, `y`) |
 | `RETYC_PASTE_DEFAULT_EXPIRATION` | `1d` | Default expiration |
 | `RETYC_PASTE_ALLOW_NEVER` | `false` | Allow pastes that never expire |
 | `RETYC_PASTE_ALLOW_SERVER_ENCRYPTION` | `true` | Accept plaintext and encrypt server-side (API/MCP) |
-| `RETYC_PASTE_RATE_CREATE` | `10/m` | Create (and delete) rate per client IP, `0` disables |
-| `RETYC_PASTE_RATE_CREATE_BURST` | `5` | Create burst |
+| `RETYC_PASTE_RATE_CREATE` | `2/m` | Create (and delete) rate per client IP (one every 30 s), `0` disables |
+| `RETYC_PASTE_RATE_CREATE_BURST` | `2` | Create burst |
+| `RETYC_PASTE_RATE_CREATE_GLOBAL` | `1000/h` | Create rate of all clients together: caps storage growth (about 128 MiB/h at the default size), `0` disables |
 | `RETYC_PASTE_RATE_READ` | `120/m` | Read rate per client IP, `0` disables |
 | `RETYC_PASTE_RATE_READ_BURST` | `30` | Read burst |
 | `RETYC_PASTE_RATE_MCP` | `10/m` | Hosted MCP `get_paste` rate per client IP (server-side decryption) |
 | `RETYC_PASTE_RATE_MCP_BURST` | `5` | Hosted MCP `get_paste` burst |
 | `RETYC_PASTE_MCP_ENABLED` | `true` | Serve the hosted `/mcp` endpoint |
-| `RETYC_PASTE_MCP_MAX_CONCURRENT` | `4` | Concurrent hosted decryptions (extra calls fail fast with `busy`) |
+| `RETYC_PASTE_MCP_MAX_CONCURRENT` | `4` | Concurrent hosted decryptions and password-protected server-side encryptions (extra calls fail fast with `busy`) |
 | `RETYC_PASTE_TRUSTED_PROXIES` | | CIDR list allowed to set `X-Forwarded-For` / `X-Real-IP` |
 | `RETYC_PASTE_PURGE_INTERVAL` | `10m` | Background purge interval (`0` disables) |
 | `RETYC_PASTE_WEBMCP_ORIGIN_TRIAL` | | Comma-separated [Origin Trial](https://developer.chrome.com/docs/web-platform/origin-trials) tokens for WebMCP, sent as `Origin-Trial` headers on HTML pages |
 | `RETYC_PASTE_CSP` | strict same-origin policy | Full `Content-Security-Policy` header sent on every response. Every origin added can read decrypted pastes and keys: keep the default unless you trust it. |
 | `RETYC_PASTE_HEAD_SCRIPT` | | Absolute URL of an external script added (`defer`) to the `<head>` of every HTML page. Allow its origin in `RETYC_PASTE_CSP`. It runs in the page and can read keys and decrypted pastes: only use an origin you trust. |
 | `RETYC_PASTE_HEAD_SCRIPT_ATTRS` | | Comma-separated `name=value` attributes of that script tag (`data-*`, `integrity`, `crossorigin`) |
-| `RETYC_PASTE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `RETYC_PASTE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. `debug` adds the `client` (rate-limited address) and `peer` addresses to the request log, to check the reverse proxy setup; they are never logged otherwise |
 | `RETYC_PASTE_LOG_FORMAT` | `text` | `text` or `json` |
 
 Subcommands: `serve`, `purge`, `mcp`, `create` (reads stdin, prints the URL), `get <url>`,
 `openapi` (prints the OpenAPI document), `version`. The API is described by
 [`api/openapi.json`](api/openapi.json), also served at `/api/v1/openapi.json`.
 Behind a reverse proxy, set `RETYC_PASTE_TRUSTED_PROXIES` so rate limiting sees real client IPs.
+The proxy must set `X-Forwarded-For` itself (nginx: `proxy_set_header X-Forwarded-For
+$proxy_add_x_forwarded_for;`): it takes precedence over `X-Real-IP`, so a proxy that only sets
+`X-Real-IP` and passes the client's own `X-Forwarded-For` through lets clients choose their address.
+Limits are per IPv4 address or IPv6 /64; an IPv6 /48 as a whole gets 8 times the per-client budget.
 
 ### Health probes and metrics
 
 Probes and metrics are served on a second, private listener (`RETYC_PASTE_METRICS_LISTEN`,
-default `:9090`), never on the public one: keep that port out of your reverse proxy and ingress.
+default `127.0.0.1:9090`, `:9090` in the container image), never on the public one: keep that port out
+of your reverse proxy and ingress.
 
 - `GET /healthz`: liveness, `200` while the process serves.
 - `GET /readyz`: readiness, `200` when the storage answers, `503` otherwise or once shutdown

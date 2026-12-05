@@ -44,13 +44,16 @@ type Server struct {
 	version   string
 	resolver  *ratelimit.Resolver
 	createLim *ratelimit.Limiter
+	globalLim *ratelimit.Limiter // creations of all clients together (one bucket)
 	readLim   *ratelimit.Limiter
 	mcpLim    *ratelimit.Limiter // hosted MCP get_paste (server-side decryption)
-	// decryptSem bounds concurrent hosted MCP decryptions (PBKDF2 + up to
-	// max_size of output each); a full semaphore fails fast instead of queueing.
-	decryptSem chan struct{}
-	static     *static
-	handler    http.Handler
+	// kdfSem bounds the expensive server-side crypto running at once: hosted
+	// MCP decryptions (PBKDF2 + up to max_size of output each) and creations
+	// that derive a key from a password. A full semaphore fails fast (busy)
+	// instead of queueing.
+	kdfSem  chan struct{}
+	static  *static
+	handler http.Handler
 
 	openapi     []byte
 	openapiETag string
@@ -95,17 +98,18 @@ func New(svc *paste.Service, opts Options) (*Server, error) {
 		version:   opts.Version,
 		resolver:  ratelimit.NewResolver(cfg.TrustedProxies),
 		createLim: ratelimit.New(cfg.RateCreate.PerSecond(), cfg.RateCreate.Burst),
+		globalLim: ratelimit.New(cfg.RateCreateGlobal.PerSecond(), cfg.RateCreateGlobal.Burst),
 		readLim:   ratelimit.New(cfg.RateRead.PerSecond(), cfg.RateRead.Burst),
 		mcpLim:    ratelimit.New(cfg.RateMCP.PerSecond(), cfg.RateMCP.Burst),
 		static:    st,
 
-		decryptSem: make(chan struct{}, max(cfg.MCPMaxConcurrent, 1)),
+		kdfSem: make(chan struct{}, max(cfg.MCPMaxConcurrent, 1)),
 	}
 	if s.openapi, err = api.WithVersion(opts.Version); err != nil {
 		return nil, fmt.Errorf("server: openapi: %w", err)
 	}
 	s.openapiETag = newVariant(s.openapi, "").etag
-	for _, lim := range []*ratelimit.Limiter{s.createLim, s.readLim, s.mcpLim} {
+	for _, lim := range []*ratelimit.Limiter{s.createLim, s.globalLim, s.readLim, s.mcpLim} {
 		s.metrics.TrackLimiter(s.limiterName(lim), lim.Len)
 	}
 	mux := http.NewServeMux()
@@ -164,10 +168,10 @@ func (s *Server) ready(ctx context.Context) error {
 	return s.readyErr
 }
 
-// clientKey returns the rate limit key of the request's client.
-func (s *Server) clientKey(r *http.Request) string {
+// clientAddr returns the address the request's client is rate-limited by.
+func (s *Server) clientAddr(r *http.Request) netip.Addr {
 	s.warnUntrustedForwarding(r)
-	return ratelimit.Key(s.resolver.ClientIP(r))
+	return s.resolver.ClientIP(r)
 }
 
 // warnUntrustedForwarding logs once when a loopback or private peer sends
@@ -210,6 +214,8 @@ func (s *Server) limiterName(lim *ratelimit.Limiter) string {
 	switch lim {
 	case s.createLim:
 		return "create"
+	case s.globalLim:
+		return "create_global"
 	case s.readLim:
 		return "read"
 	case s.mcpLim:
@@ -220,14 +226,57 @@ func (s *Server) limiterName(lim *ratelimit.Limiter) string {
 }
 
 // allow applies a rate limiter and writes a 429 response when exhausted.
-func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, key string) bool {
-	ok, retry := lim.Allow(key)
+func (s *Server) allow(w http.ResponseWriter, lim *ratelimit.Limiter, client netip.Addr) bool {
+	ok, retry := lim.AllowAddr(client)
 	if !ok {
-		s.metrics.RateLimited(s.limiterName(lim))
-		w.Header().Set("Retry-After", retryAfter(retry))
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
+		s.tooMany(w, lim, retry)
 	}
 	return ok
+}
+
+func (s *Server) tooMany(w http.ResponseWriter, lim *ratelimit.Limiter, retry time.Duration) {
+	s.metrics.RateLimited(s.limiterName(lim))
+	w.Header().Set("Retry-After", retryAfter(retry))
+	writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, retry later")
+}
+
+// errBusy is returned when every kdfSem slot is in use.
+var errBusy = &paste.Error{
+	Status: http.StatusServiceUnavailable, Code: "busy",
+	Message: "the server is busy encrypting or decrypting other pastes: retry in a few seconds",
+}
+
+// createPlain is svc.CreatePlain, taking a kdfSem slot when a password has
+// to be derived (PBKDF2, 600 000 iterations): rate limits bound how often a
+// client asks for it, not how many run at the same time.
+func (s *Server) createPlain(ctx context.Context, in paste.PlainInput) (*paste.Created, error) {
+	if in.Password != "" {
+		select {
+		case s.kdfSem <- struct{}{}:
+			defer func() { <-s.kdfSem }()
+		default:
+			return nil, errBusy
+		}
+	}
+	return s.svc.CreatePlain(ctx, in)
+}
+
+// globalKey is the single bucket of globalLim.
+const globalKey = "all"
+
+// takeCreate consumes a creation for client: one token of its own bucket,
+// then one of the global budget shared by every client, which caps how fast
+// the storage can grow whatever the number of addresses used. The client
+// bucket comes first, so a client over its own limit does not eat the global
+// budget. It returns the limiter that refused, nil when the creation may go on.
+func (s *Server) takeCreate(client netip.Addr) (*ratelimit.Limiter, time.Duration) {
+	if ok, retry := s.createLim.AllowAddr(client); !ok {
+		return s.createLim, retry
+	}
+	if ok, retry := s.globalLim.Allow(globalKey); !ok {
+		return s.globalLim, retry
+	}
+	return nil, 0
 }
 
 func retryAfter(d time.Duration) string {
@@ -321,7 +370,9 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // accessLog logs one line per request and records the request metrics. It
 // never logs query strings, bodies, URL fragments (never sent anyway), keys
-// or delete tokens. It must wrap the ServeMux directly: the route label is
+// or delete tokens. Addresses are only added when the log level is debug, to
+// check the reverse proxy setup: "client" is the address rate limits apply
+// to, "peer" the one that connected. It must wrap the ServeMux directly: the route label is
 // read from r.Pattern, which the mux sets while routing.
 func (s *Server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -338,13 +389,20 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if sw.status >= 500 {
 			level = slog.LevelError
 		}
-		s.log.LogAttrs(r.Context(), level, "request",
+		attrs := []slog.Attr{
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.Int("status", sw.status),
 			slog.Int64("bytes", sw.bytes),
 			slog.Duration("duration", time.Since(start)),
-		)
+		}
+		if s.log.Enabled(r.Context(), slog.LevelDebug) {
+			peer, _ := peerAddr(r)
+			attrs = append(attrs,
+				slog.String("client", s.resolver.ClientIP(r).String()),
+				slog.String("peer", peer.String()))
+		}
+		s.log.LogAttrs(r.Context(), level, "request", attrs...)
 	})
 }
 

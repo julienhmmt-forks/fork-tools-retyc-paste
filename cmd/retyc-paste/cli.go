@@ -146,13 +146,24 @@ func cmdGet(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 			return err
 		}
 	}
-	p, err := c.Fetch(ctx, su.ID)
+	// Get the password before the read: the metadata never consumes the
+	// paste, so a burn-after-reading paste is not destroyed when there is no
+	// way to ask for its password.
+	meta, err := c.Meta(ctx, su.ID)
 	if err != nil {
 		return err
 	}
 	pw := ""
-	if p.Password {
-		pw = os.Getenv(envPassword)
+	if meta.Password {
+		if pw = os.Getenv(envPassword); pw == "" {
+			if pw, err = promptPassword("Password: ", stderr); err != nil {
+				return err
+			}
+		}
+	}
+	p, err := c.Fetch(ctx, su.ID)
+	if err != nil {
+		return err
 	}
 	for attempt := 0; ; attempt++ {
 		if p.Password && pw == "" {

@@ -264,6 +264,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Too many password-protected pastes are being encrypted server-side at once (`busy`): retry in a few seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -595,7 +605,7 @@
           "max_size": {
             "description": "Maximum paste size in bytes (decoded ciphertext, or UTF-8 text in plaintext mode).",
             "examples": [
-              1048576
+              131072
             ],
             "format": "int64",
             "type": "integer"

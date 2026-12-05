@@ -23,6 +23,7 @@ func newServer(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	cfg.RateCreate = config.Rate{} // tests create pastes in a row
 	srv, err := server.New(paste.NewService(st, cfg, nil), server.Options{Version: "test"})
 	if err != nil {
 		t.Fatal(err)

@@ -88,9 +88,10 @@ type Config struct {
 	AllowNever            bool
 	AllowServerEncryption bool
 	RateCreate            Rate
+	RateCreateGlobal      Rate // creations of all clients together
 	RateRead              Rate
 	RateMCP               Rate // hosted MCP get_paste (server-side decryption)
-	MCPMaxConcurrent      int  // concurrent hosted MCP decryptions
+	MCPMaxConcurrent      int  // concurrent hosted MCP decryptions and password-protected server-side encryptions
 	TrustedProxies        []netip.Prefix
 	PurgeInterval         time.Duration
 	MCPEnabled            bool
@@ -136,7 +137,7 @@ type key struct {
 
 var keys = []key{
 	{"listen", ":8080", "listen address"},
-	{"metrics_listen", ":9090", "private listen address of /healthz, /readyz and /metrics, never exposed publicly (off disables)"},
+	{"metrics_listen", "127.0.0.1:9090", "private listen address of /healthz, /readyz and /metrics, never exposed publicly (off disables)"},
 	{"public_url", "", "public base URL, e.g. https://paste.example.com (default: derived from requests)"},
 	{"storage", "local", "storage backend: local or s3"},
 	{"data_dir", "./data", "data directory (local storage)"},
@@ -148,18 +149,19 @@ var keys = []key{
 	{"s3_secret_key", "", "S3 secret key (environment or YAML file only)"},
 	{"s3_use_path_style", "false", "use path-style S3 URLs"},
 	{"s3_insecure", "false", "skip S3 TLS certificate verification"},
-	{"max_size", "1MiB", "maximum paste size (bytes, or KiB/MiB suffix)"},
+	{"max_size", "128KiB", "maximum paste size (bytes, or KiB/MiB suffix)"},
 	{"expirations", "5m,1h,1d,1w,1mo", "comma-separated expirations (s, m, h, d, w, mo, y)"},
 	{"default_expiration", "1d", "default expiration"},
 	{"allow_never", "false", "allow pastes that never expire"},
 	{"allow_server_encryption", "true", "accept plaintext and encrypt it server-side"},
-	{"rate_create", "10/m", "create rate per client IP (N/s, N/m, N/h; 0 disables)"},
-	{"rate_create_burst", "5", "create burst"},
+	{"rate_create", "2/m", "create rate per client IP (N/s, N/m, N/h; 0 disables)"},
+	{"rate_create_burst", "2", "create burst"},
+	{"rate_create_global", "1000/h", "create rate of all clients together, a cap on storage growth (N/s, N/m, N/h; 0 disables)"},
 	{"rate_read", "120/m", "read rate per client IP (N/s, N/m, N/h; 0 disables)"},
 	{"rate_read_burst", "30", "read burst"},
 	{"rate_mcp", "10/m", "hosted MCP get_paste rate per client IP (server-side decryption; N/s, N/m, N/h; 0 disables)"},
 	{"rate_mcp_burst", "5", "hosted MCP get_paste burst"},
-	{"mcp_max_concurrent", "4", "maximum concurrent server-side decryptions for the hosted MCP get_paste (extra calls fail fast)"},
+	{"mcp_max_concurrent", "4", "maximum concurrent server-side decryptions (hosted MCP get_paste) and password-protected server-side encryptions (extra calls fail fast)"},
 	{"trusted_proxies", "", "comma-separated CIDRs of trusted reverse proxies"},
 	{"purge_interval", "10m", "background purge interval (0 disables)"},
 	{"mcp_enabled", "true", "serve the hosted MCP endpoint at /mcp"},
@@ -393,6 +395,11 @@ func Parse(raw map[string]string) (*Config, error) {
 		fail("rate_create", err)
 	}
 	c.RateCreate.Burst = integer("rate_create_burst")
+	if c.RateCreateGlobal, err = ParseRate(get("rate_create_global")); err != nil {
+		fail("rate_create_global", err)
+	}
+	// No burst setting: the whole window may be used at once.
+	c.RateCreateGlobal.Burst = c.RateCreateGlobal.Events
 	if c.RateRead, err = ParseRate(get("rate_read")); err != nil {
 		fail("rate_read", err)
 	}

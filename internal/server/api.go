@@ -100,7 +100,8 @@ func decodeB64(s string) ([]byte, bool) {
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(w, s.createLim, s.clientKey(r)) {
+	if lim, retry := s.takeCreate(s.clientAddr(r)); lim != nil {
+		s.tooMany(w, lim, retry)
 		return
 	}
 	switch requestMediaType(r) {
@@ -154,7 +155,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		created, err = s.svc.CreatePlain(r.Context(), paste.PlainInput{
+		created, err = s.createPlain(r.Context(), paste.PlainInput{
 			Text:             *req.Text,
 			Password:         password,
 			BurnAfterReading: req.BurnAfterReading,
@@ -234,7 +235,7 @@ func toResponse(p *store.Paste) pasteResponse {
 
 func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !s.allow(w, s.readLim, s.clientKey(r)) {
+	if !s.allow(w, s.readLim, s.clientAddr(r)) {
 		return
 	}
 	p, err := s.svc.Get(r.Context(), r.PathValue("id"))
@@ -247,7 +248,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !s.allow(w, s.readLim, s.clientKey(r)) {
+	if !s.allow(w, s.readLim, s.clientAddr(r)) {
 		return
 	}
 	p, err := s.svc.Peek(r.Context(), r.PathValue("id"))
@@ -268,7 +269,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// Writes share the create bucket (documented in the route description).
-	if !s.allow(w, s.createLim, s.clientKey(r)) {
+	if !s.allow(w, s.createLim, s.clientAddr(r)) {
 		return
 	}
 	if err := s.svc.Delete(r.Context(), r.PathValue("id"), r.Header.Get("X-Delete-Token")); err != nil {

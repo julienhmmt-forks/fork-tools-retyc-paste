@@ -13,7 +13,7 @@ import (
 
 func TestDefault(t *testing.T) {
 	c := Default()
-	if c.Listen != ":8080" || c.MetricsListen != ":9090" || c.Storage != "local" || c.MaxSize != 1<<20 {
+	if c.Listen != ":8080" || c.MetricsListen != "127.0.0.1:9090" || c.Storage != "local" || c.MaxSize != 128<<10 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 	if got := strings.Join(c.ExpirationLabels(), ","); got != "5m,1h,1d,1w,1mo" {
@@ -25,8 +25,11 @@ func TestDefault(t *testing.T) {
 	if _, ok := c.Lookup(Never); ok {
 		t.Fatal("never must be disabled by default")
 	}
-	if c.RateCreate.Events != 10 || c.RateCreate.Every != time.Minute || c.RateCreate.Burst != 5 {
+	if c.RateCreate.Events != 2 || c.RateCreate.Every != time.Minute || c.RateCreate.Burst != 2 {
 		t.Fatalf("rate create = %+v", c.RateCreate)
+	}
+	if g := c.RateCreateGlobal; g.Events != 1000 || g.Every != time.Hour || g.Burst != 1000 {
+		t.Fatalf("rate create global = %+v", g)
 	}
 	if c.RateMCP.Events != 10 || c.RateMCP.Every != time.Minute || c.RateMCP.Burst != 5 || c.MCPMaxConcurrent != 4 {
 		t.Fatalf("mcp limits = %+v %d", c.RateMCP, c.MCPMaxConcurrent)

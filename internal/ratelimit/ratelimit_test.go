@@ -100,6 +100,42 @@ func TestLimiterBounded(t *testing.T) {
 	}
 }
 
+func TestLimiterAllowAddrWide(t *testing.T) {
+	l := New(1, 1) // per client 1/s burst 1; per /48: wideFactor times that
+	now := time.Unix(1000, 0)
+	l.now = func() time.Time { return now }
+	l.wide.now = l.now
+	// One site rotating through its /64 networks: each has a fresh bucket,
+	// but the /48 budget runs out and no more buckets are created.
+	allowed := 0
+	for i := range 1000 {
+		a := netip.MustParseAddr(fmt.Sprintf("2001:db8:1:%x::1", i))
+		if ok, _ := l.AllowAddr(a); ok {
+			allowed++
+		}
+	}
+	if allowed != wideFactor {
+		t.Fatalf("allowed = %d, want %d", allowed, wideFactor)
+	}
+	if n := l.Len(); n != wideFactor {
+		t.Fatalf("len = %d, want %d: refused requests must not create buckets", n, wideFactor)
+	}
+	// Another /48 and IPv4 clients are not affected.
+	for _, s := range []string{"2001:db8:2::1", "192.0.2.1"} {
+		if ok, _ := l.AllowAddr(netip.MustParseAddr(s)); !ok {
+			t.Fatalf("%s denied", s)
+		}
+	}
+	// The per-client bucket still applies inside the /48 budget.
+	if ok, _ := l.AllowAddr(netip.MustParseAddr("192.0.2.1")); ok {
+		t.Fatal("second request of the same client allowed")
+	}
+	var nilLim *Limiter
+	if ok, _ := nilLim.AllowAddr(netip.MustParseAddr("192.0.2.1")); !ok {
+		t.Fatal("nil limiter must allow")
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("::1/128")}
 	tests := []struct {

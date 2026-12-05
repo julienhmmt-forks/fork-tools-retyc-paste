@@ -61,6 +61,15 @@ func (b *LocalBackend) Get(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	if !c.SameServer(su) {
 		return nil, fmt.Errorf("%w: only %s is allowed", client.ErrForeignServer, c.BaseURL())
 	}
+	// The metadata never consumes the paste: a missing password is reported
+	// before the read that would destroy a burn-after-reading paste.
+	m, err := c.Meta(ctx, su.ID)
+	if err != nil {
+		return nil, err
+	}
+	if m.Password && in.Password == "" {
+		return nil, fmt.Errorf("%w: call again with the password (the paste was not read)", client.ErrPasswordRequired)
+	}
 	p, err := c.Fetch(ctx, su.ID)
 	if err != nil {
 		return nil, err

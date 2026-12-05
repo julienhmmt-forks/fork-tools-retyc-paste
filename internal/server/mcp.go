@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -18,11 +19,11 @@ import (
 )
 
 // Internal headers set by the /mcp middleware so that tool handlers (which
-// only see request headers) know the client and the public base URL. Values
-// sent by clients are always overwritten.
+// only see request headers) know the client address and the public base URL.
+// Values sent by clients are always overwritten.
 const (
-	hdrClientKey = "X-Retyc-Paste-Internal-Client"
-	hdrBaseURL   = "X-Retyc-Paste-Internal-Base"
+	hdrClientAddr = "X-Retyc-Paste-Internal-Client"
+	hdrBaseURL    = "X-Retyc-Paste-Internal-Base"
 )
 
 func (s *Server) mcpHandler() http.Handler {
@@ -44,7 +45,7 @@ func (s *Server) mcpHandler() http.Handler {
 	})
 	cop := newCrossOriginProtection()
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set(hdrClientKey, s.clientKey(r))
+		r.Header.Set(hdrClientAddr, s.clientAddr(r).String())
 		r.Header.Set(hdrBaseURL, s.baseURL(r))
 		w.Header().Set("Cache-Control", "no-store")
 		h.ServeHTTP(w, r)
@@ -53,12 +54,6 @@ func (s *Server) mcpHandler() http.Handler {
 }
 
 type hostedBackend struct{ s *Server }
-
-// errBusy is returned when every hosted decryption slot is in use.
-var errBusy = &paste.Error{
-	Status: http.StatusServiceUnavailable, Code: "busy",
-	Message: "the server is busy decrypting other pastes: retry in a few seconds",
-}
 
 // toolError converts internal errors into safe tool errors.
 func (b *hostedBackend) toolError(ctx context.Context, err error) error {
@@ -71,18 +66,28 @@ func (b *hostedBackend) toolError(ctx context.Context, err error) error {
 }
 
 func (b *hostedBackend) limit(req *mcp.CallToolRequest, lim *ratelimit.Limiter) error {
-	key := "unknown"
-	if req != nil && req.Extra != nil && req.Extra.Header != nil {
-		key = req.Extra.Header.Get(hdrClientKey)
-	}
-	if ok, retry := lim.Allow(key); !ok {
-		b.s.metrics.RateLimited(b.s.limiterName(lim))
-		return &paste.Error{
-			Status: http.StatusTooManyRequests, Code: "rate_limited",
-			Message: "rate limited: retry in " + retryAfter(retry) + "s",
-		}
+	if ok, retry := lim.AllowAddr(clientOf(req)); !ok {
+		return b.tooMany(lim, retry)
 	}
 	return nil
+}
+
+func (b *hostedBackend) tooMany(lim *ratelimit.Limiter, retry time.Duration) error {
+	b.s.metrics.RateLimited(b.s.limiterName(lim))
+	return &paste.Error{
+		Status: http.StatusTooManyRequests, Code: "rate_limited",
+		Message: "rate limited: retry in " + retryAfter(retry) + "s",
+	}
+}
+
+// clientOf returns the client address the /mcp middleware resolved, or the
+// zero Addr (rate-limited as one "unknown" client) when it is missing.
+func clientOf(req *mcp.CallToolRequest) netip.Addr {
+	if req == nil || req.Extra == nil || req.Extra.Header == nil {
+		return netip.Addr{}
+	}
+	a, _ := netip.ParseAddr(req.Extra.Header.Get(hdrClientAddr))
+	return a
 }
 
 // observe records a tool call that started at start and returned err.
@@ -117,10 +122,10 @@ func formatTime(t *time.Time) string {
 
 func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in mcptools.CreateInput) (out *mcptools.CreateOutput, err error) {
 	defer func(start time.Time) { b.observe("create_paste", start, err) }(time.Now())
-	if err := b.limit(req, b.s.createLim); err != nil {
-		return nil, err
+	if lim, retry := b.s.takeCreate(clientOf(req)); lim != nil {
+		return nil, b.tooMany(lim, retry)
 	}
-	c, err := b.s.svc.CreatePlain(ctx, paste.PlainInput{
+	c, err := b.s.createPlain(ctx, paste.PlainInput{
 		Text:             in.Text,
 		Password:         in.Password,
 		BurnAfterReading: in.BurnAfterReading,
@@ -175,8 +180,8 @@ func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mc
 		}
 	}
 	select {
-	case b.s.decryptSem <- struct{}{}:
-		defer func() { <-b.s.decryptSem }()
+	case b.s.kdfSem <- struct{}{}:
+		defer func() { <-b.s.kdfSem }()
 	default:
 		return nil, errBusy
 	}

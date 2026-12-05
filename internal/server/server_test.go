@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,7 +132,7 @@ func TestConfigEndpoint(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 	c := decode[configResponse](t, w)
-	if c.Version != "1.2.3" || c.MaxSize != 1<<20 || c.DefaultExpiration != "1d" || c.AllowNever ||
+	if c.Version != "1.2.3" || c.MaxSize != 128<<10 || c.DefaultExpiration != "1d" || c.AllowNever ||
 		!c.AllowServerEncryption || strings.Join(c.Expirations, ",") != "5m,1h,1d,1w,1mo" {
 		t.Fatalf("config = %+v", c)
 	}
@@ -1098,14 +1099,26 @@ func TestMCPGetPasteLimits(t *testing.T) {
 	}
 
 	// Every decryption slot busy: fail fast.
-	for range cap(e.srv.decryptSem) {
-		e.srv.decryptSem <- struct{}{}
+	for range cap(e.srv.kdfSem) {
+		e.srv.kdfSem <- struct{}{}
 	}
 	if res := call(map[string]any{"url": ok}); !res.IsError || !strings.Contains(toolText(res), "busy") {
 		t.Fatalf("saturated: %s", toolText(res))
 	}
-	for range cap(e.srv.decryptSem) {
-		<-e.srv.decryptSem
+	// So do creations that derive a key from a password, on /mcp and the
+	// REST API; those without a password do not need a slot.
+	busy, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "x", "password": "pw"}})
+	if err != nil || !busy.IsError || !strings.Contains(toolText(busy), "busy") {
+		t.Fatalf("saturated mcp create: %v %s", err, toolText(busy))
+	}
+	if w := e.do(t, "POST", "/api/v1/pastes", map[string]any{"text": "x", "password": "pw"}, nil); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("saturated create with password = %d", w.Code)
+	}
+	if w := e.do(t, "POST", "/api/v1/pastes", map[string]any{"text": "x"}, nil); w.Code != http.StatusCreated {
+		t.Fatalf("saturated create without password = %d", w.Code)
+	}
+	for range cap(e.srv.kdfSem) {
+		<-e.srv.kdfSem
 	}
 }
 
@@ -1121,6 +1134,34 @@ func TestMCPGetPasteRateLimited(t *testing.T) {
 		if res.IsError != wantErr || (wantErr && !strings.Contains(toolText(res), "rate limited")) {
 			t.Fatalf("call %d: IsError = %v %s", i, res.IsError, toolText(res))
 		}
+	}
+}
+
+// The global budget is shared by every client, on the REST API and /mcp alike.
+func TestCreateGlobalRate(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.RateCreateGlobal = config.Rate{Events: 2, Every: time.Hour, Burst: 2} }, nil)
+	body, _ := encrypted(t, "x", "", false, "")
+	for i, want := range []int{201, 201, 429} {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/pastes", bytes.NewReader(mustJSON(t, body)))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = "198.51.100." + strconv.Itoa(i+1) + ":1234" // a new client each time
+		w := httptest.NewRecorder()
+		e.srv.ServeHTTP(w, r)
+		if w.Code != want || (want == 429 && w.Header().Get("Retry-After") == "") {
+			t.Fatalf("create %d = %d, want %d", i, w.Code, want)
+		}
+	}
+	cs, _ := mcpSession(t, e)
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError || !strings.Contains(toolText(res), "rate limited") {
+		t.Fatalf("mcp create over the global budget: %s", toolText(res))
+	}
+	// Reads are not creations.
+	if w := e.do(t, "GET", "/api/v1/config", nil, nil); w.Code != 200 {
+		t.Fatalf("config = %d", w.Code)
 	}
 }
 
@@ -1212,6 +1253,36 @@ func TestReadyzCachesPing(t *testing.T) {
 	wg.Wait()
 	if n := cs.pings.Load(); n != 1 {
 		t.Fatalf("storage pinged %d times, want 1", n)
+	}
+}
+
+// Addresses appear in the access log at debug level only.
+func TestAccessLogAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		level slog.Level
+		want  bool
+	}{{slog.LevelInfo, false}, {slog.LevelDebug, true}} {
+		var buf bytes.Buffer
+		st, err := local.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		cfg.TrustedProxies, _ = config.ParsePrefixes("127.0.0.1")
+		srv, err := New(paste.NewService(st, cfg, nil), Options{
+			Logger: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: tc.level})),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), "GET", "/api/v1/config", nil)
+		r.RemoteAddr = "127.0.0.1:1"
+		r.Header.Set("X-Forwarded-For", "203.0.113.7")
+		srv.ServeHTTP(httptest.NewRecorder(), r)
+		got := strings.Contains(buf.String(), "client=203.0.113.7 peer=127.0.0.1")
+		if got != tc.want || !strings.Contains(buf.String(), "path=/api/v1/config") {
+			t.Fatalf("level %v: addresses logged = %v, want %v: %s", tc.level, got, tc.want, buf.String())
+		}
 	}
 }
 

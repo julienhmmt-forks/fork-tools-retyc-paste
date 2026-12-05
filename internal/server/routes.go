@@ -51,6 +51,7 @@ var (
 	errTooLarge         = Response{http.StatusRequestEntityTooLarge, "Paste or request body larger than `max_size` (`too_large`).", new(apiError)}
 	errMediaType        = Response{http.StatusUnsupportedMediaType, "Unsupported Content-Type (`unsupported_media_type`).", new(apiError)}
 	errRateLimited      = Response{http.StatusTooManyRequests, "Rate limit exceeded for this client IP (`rate_limited`).", new(rateLimitedError)}
+	errBusy503          = Response{http.StatusServiceUnavailable, "Too many password-protected pastes are being encrypted server-side at once (`busy`): retry in a few seconds.", new(apiError)}
 	errInternal         = Response{http.StatusInternalServerError, "Unexpected server error (`internal`).", new(apiError)}
 )
 
@@ -91,7 +92,7 @@ func APIRoutes() []Route {
 				{http.StatusCreated, "Paste created; the delete token is returned only once. JSON requests get the JSON body. " +
 					"Raw text requests get the share URL followed by a newline as `text/plain`, with the `X-Delete-Token` and " +
 					"`X-Expires-At` headers, unless they send `Accept: application/json`.", new(createResponse)},
-				errBadRequest, errCreateForbidden, errMethodNotAllowed, errTooLarge, errMediaType, errRateLimited, errInternal,
+				errBadRequest, errCreateForbidden, errMethodNotAllowed, errTooLarge, errMediaType, errRateLimited, errInternal, errBusy503,
 			},
 			TextResponses: []Response{
 				{http.StatusCreated, "", new(rawCreatedHeaders)},

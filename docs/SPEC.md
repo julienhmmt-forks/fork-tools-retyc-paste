@@ -54,7 +54,7 @@ never by appending the key to a server-supplied URL.
 
 Bodies are JSON, except the raw text create below. Errors (always JSON):
 `{"error": {"code": "<snake_case>", "message": "<text>"}}` with a proper HTTP status (400, 403,
-404, 405, 413, 415, 429, 500). 429 sets `Retry-After`.
+404, 405, 413, 415, 429, 500, 503). 429 sets `Retry-After`.
 
 Unsafe methods (`POST`, `DELETE`, and `/mcp`) are wrapped with Go's
 `http.CrossOriginProtection`: a browser request flagged cross-site by `Sec-Fetch-Site` (or,
@@ -64,7 +64,7 @@ header, pass. This matters because a `text/plain` POST is a CORS "simple request
 
 ### `GET /api/v1/config`
 ```json
-{"version":"1.0.0","max_size":1048576,"expirations":["5m","1h","1d","1w","1mo"],
+{"version":"1.0.0","max_size":131072,"expirations":["5m","1h","1d","1w","1mo"],
  "default_expiration":"1d","allow_never":false,"allow_server_encryption":true}
 ```
 
@@ -85,6 +85,10 @@ default. `max_size` applies to the decoded ciphertext (encrypted mode) or to the
 {"id":"AbC123xYz789","url":"https://host/p/AbC123xYz789","delete_token":"<b64u>",
  "expires_at":"2026-12-05T10:00:00Z","server_encrypted":false}
 ```
+A plaintext creation with a password derives a key server-side (PBKDF2): at most
+`mcp_max_concurrent` of them (together with the hosted MCP decryptions) run at once, the
+others get 503 `busy`. This applies to the raw text body below and to the hosted `create_paste`.
+
 `url` is built from `PUBLIC_URL` (required in production; without it the request `Host` is
 used and a warning is logged at startup). With server-side encryption `url` includes `#<key>`
 and `server_encrypted` is `true`.
@@ -179,7 +183,7 @@ User-Agent, a key, a password or a delete token.
 - `retyc_paste_store_operation_duration_seconds{op,result}`: histogram of storage calls, `op` is
   `create`, `get`, `take`, `delete`, `purge` or `ping`, `result` is `ok`, `not_found`, `exists`,
   `canceled` or `error`. The backend is the `storage` label of `build_info`.
-- `retyc_paste_ratelimit_rejected_total{limiter}` (`create`, `read`, `mcp`) and
+- `retyc_paste_ratelimit_rejected_total{limiter}` (`create`, `create_global`, `read`, `mcp`) and
   `retyc_paste_ratelimit_tracked_clients{limiter}` (clients held in memory, read at scrape time).
 - `retyc_paste_mcp_tool_calls_total{tool,result}` and `retyc_paste_mcp_tool_call_duration_seconds{tool}`:
   hosted `/mcp` only, `result` is `ok`, a stable error code (`rate_limited`, `busy`, `not_found`,
@@ -233,8 +237,17 @@ type Store interface {
 ## 6. Limits, expiration, purge
 
 - Rate limiting: token bucket per client IP, separate buckets for create and read,
-  configurable rate and burst; IPv6 grouped by /64. Client IP from `X-Forwarded-For` /
-  `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list). Idle buckets evicted.
+  configurable rate and burst; IPv6 grouped by /64. An IPv6 client must also pass a bucket
+  shared by its whole /48, 8 times the per-client rate and burst, checked first: a site that
+  rotates through its networks is refused without getting a new bucket each time. Client IP
+  from `X-Forwarded-For` / `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list);
+  `X-Forwarded-For` wins when both are present, so the proxy must set (or append to) it and
+  never pass the client's own value through. Idle buckets evicted. The request log carries no
+  address, except at `LOG_LEVEL=debug`: `client` (the address limits apply to) and `peer`.
+- Creations (REST and hosted MCP) also draw from one bucket shared by all clients,
+  `rate_create_global` (default `1000/h`, burst = the whole window, `0` disables), checked after
+  the client's own bucket: it caps how fast the storage can grow whatever the number of
+  addresses used. Refused with the same 429 `rate_limited`.
 - Expired pastes are never served (checked on read) and removed by a background purge every
   `purge_interval` (default 10m, `0` disables) and by `retyc-paste purge` (for cron/systemd timers).
 
@@ -257,10 +270,10 @@ type Store interface {
 ## 8. Configuration
 
 Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form):
-`LISTEN` (`:8080`), `METRICS_LISTEN` (`:9090`, `off` disables probes and metrics), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
+`LISTEN` (`:8080`), `METRICS_LISTEN` (`127.0.0.1:9090`, `off` disables probes and metrics; the container image sets `:9090`), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
 `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
-`S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (1 MiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
-`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (e.g. `10/m`), `RATE_CREATE_BURST`,
+`S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (128 KiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
+`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (`2/m`: one paste every 30 s), `RATE_CREATE_BURST` (`2`), `RATE_CREATE_GLOBAL` (`1000/h`),
 `RATE_READ` (`120/m`), `RATE_READ_BURST`, `RATE_MCP` (`10/m`), `RATE_MCP_BURST`,
 `TRUSTED_PROXIES`, `PURGE_INTERVAL`, `MCP_ENABLED`, `MCP_MAX_CONCURRENT` (`4`),
 `WEBMCP_ORIGIN_TRIAL`, `CSP`, `HEAD_SCRIPT`, `HEAD_SCRIPT_ATTRS`, `LOG_LEVEL`, `LOG_FORMAT` (`text`|`json`). `PUBLIC_URL` is an origin (no path).

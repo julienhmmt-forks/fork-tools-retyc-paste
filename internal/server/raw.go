@@ -59,7 +59,7 @@ func (s *Server) handleCreateRaw(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "invalid_request", "could not read the request body")
 		return
 	}
-	created, err := s.svc.CreatePlain(r.Context(), paste.PlainInput{
+	created, err := s.createPlain(r.Context(), paste.PlainInput{
 		Text:             string(body),
 		Password:         password,
 		BurnAfterReading: burn,
