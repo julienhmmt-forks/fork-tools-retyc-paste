@@ -24,7 +24,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -o /out/retyc-paste ./cmd/retyc-paste
 RUN mkdir /data-dir
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/retyc-paste /usr/bin/retyc-paste
 COPY --from=build --chown=nonroot:nonroot /data-dir /data
 ENV RETYC_PASTE_DATA_DIR=/data \
