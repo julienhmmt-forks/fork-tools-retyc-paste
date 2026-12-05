@@ -112,7 +112,7 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | Variable | Default | Description |
 |---|---|---|
 | `RETYC_PASTE_LISTEN` | `:8080` | Listen address |
-| `RETYC_PASTE_METRICS_LISTEN` | `:9090` | Private listen address of the health probes and Prometheus metrics; never expose it. `off` disables |
+| `RETYC_PASTE_METRICS_LISTEN` | `127.0.0.1:9090` | Private listen address of the health probes and Prometheus metrics (the container image sets `:9090`); never expose it. `off` disables |
 | `RETYC_PASTE_PUBLIC_URL` | derived from requests | Public origin used in links, canonical URLs and the sitemap (no path). **Set it in production.** |
 | `RETYC_PASTE_STORAGE` | `local` | `local` or `s3` |
 | `RETYC_PASTE_DATA_DIR` | `./data` | Data directory (local storage) |
@@ -154,7 +154,8 @@ Behind a reverse proxy, set `RETYC_PASTE_TRUSTED_PROXIES` so rate limiting sees 
 ### Health probes and metrics
 
 Probes and metrics are served on a second, private listener (`RETYC_PASTE_METRICS_LISTEN`,
-default `:9090`), never on the public one: keep that port out of your reverse proxy and ingress.
+default `127.0.0.1:9090`, `:9090` in the container image), never on the public one: keep that port out
+of your reverse proxy and ingress.
 
 - `GET /healthz`: liveness, `200` while the process serves.
 - `GET /readyz`: readiness, `200` when the storage answers, `503` otherwise or once shutdown

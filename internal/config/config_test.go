@@ -13,7 +13,7 @@ import (
 
 func TestDefault(t *testing.T) {
 	c := Default()
-	if c.Listen != ":8080" || c.MetricsListen != ":9090" || c.Storage != "local" || c.MaxSize != 1<<20 {
+	if c.Listen != ":8080" || c.MetricsListen != "127.0.0.1:9090" || c.Storage != "local" || c.MaxSize != 1<<20 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 	if got := strings.Join(c.ExpirationLabels(), ","); got != "5m,1h,1d,1w,1mo" {

@@ -257,7 +257,7 @@ type Store interface {
 ## 8. Configuration
 
 Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form):
-`LISTEN` (`:8080`), `METRICS_LISTEN` (`:9090`, `off` disables probes and metrics), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
+`LISTEN` (`:8080`), `METRICS_LISTEN` (`127.0.0.1:9090`, `off` disables probes and metrics; the container image sets `:9090`), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
 `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
 `S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (1 MiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
 `ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (e.g. `10/m`), `RATE_CREATE_BURST`,

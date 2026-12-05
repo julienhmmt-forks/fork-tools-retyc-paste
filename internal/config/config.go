@@ -136,7 +136,7 @@ type key struct {
 
 var keys = []key{
 	{"listen", ":8080", "listen address"},
-	{"metrics_listen", ":9090", "private listen address of /healthz, /readyz and /metrics, never exposed publicly (off disables)"},
+	{"metrics_listen", "127.0.0.1:9090", "private listen address of /healthz, /readyz and /metrics, never exposed publicly (off disables)"},
 	{"public_url", "", "public base URL, e.g. https://paste.example.com (default: derived from requests)"},
 	{"storage", "local", "storage backend: local or s3"},
 	{"data_dir", "./data", "data directory (local storage)"},
