@@ -370,7 +370,9 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // accessLog logs one line per request and records the request metrics. It
 // never logs query strings, bodies, URL fragments (never sent anyway), keys
-// or delete tokens. It must wrap the ServeMux directly: the route label is
+// or delete tokens. Addresses are only added when the log level is debug, to
+// check the reverse proxy setup: "client" is the address rate limits apply
+// to, "peer" the one that connected. It must wrap the ServeMux directly: the route label is
 // read from r.Pattern, which the mux sets while routing.
 func (s *Server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -387,13 +389,20 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if sw.status >= 500 {
 			level = slog.LevelError
 		}
-		s.log.LogAttrs(r.Context(), level, "request",
+		attrs := []slog.Attr{
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.Int("status", sw.status),
 			slog.Int64("bytes", sw.bytes),
 			slog.Duration("duration", time.Since(start)),
-		)
+		}
+		if s.log.Enabled(r.Context(), slog.LevelDebug) {
+			peer, _ := peerAddr(r)
+			attrs = append(attrs,
+				slog.String("client", s.resolver.ClientIP(r).String()),
+				slog.String("peer", peer.String()))
+		}
+		s.log.LogAttrs(r.Context(), level, "request", attrs...)
 	})
 }
 

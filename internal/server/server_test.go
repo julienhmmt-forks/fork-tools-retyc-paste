@@ -1256,6 +1256,36 @@ func TestReadyzCachesPing(t *testing.T) {
 	}
 }
 
+// Addresses appear in the access log at debug level only.
+func TestAccessLogAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		level slog.Level
+		want  bool
+	}{{slog.LevelInfo, false}, {slog.LevelDebug, true}} {
+		var buf bytes.Buffer
+		st, err := local.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		cfg.TrustedProxies, _ = config.ParsePrefixes("127.0.0.1")
+		srv, err := New(paste.NewService(st, cfg, nil), Options{
+			Logger: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: tc.level})),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), "GET", "/api/v1/config", nil)
+		r.RemoteAddr = "127.0.0.1:1"
+		r.Header.Set("X-Forwarded-For", "203.0.113.7")
+		srv.ServeHTTP(httptest.NewRecorder(), r)
+		got := strings.Contains(buf.String(), "client=203.0.113.7 peer=127.0.0.1")
+		if got != tc.want || !strings.Contains(buf.String(), "path=/api/v1/config") {
+			t.Fatalf("level %v: addresses logged = %v, want %v: %s", tc.level, got, tc.want, buf.String())
+		}
+	}
+}
+
 func TestWarnUntrustedForwarding(t *testing.T) {
 	var buf bytes.Buffer
 	var mu sync.Mutex

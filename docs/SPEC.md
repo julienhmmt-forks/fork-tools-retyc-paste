@@ -242,7 +242,8 @@ type Store interface {
   rotates through its networks is refused without getting a new bucket each time. Client IP
   from `X-Forwarded-For` / `X-Real-IP` only when the peer is in `trusted_proxies` (CIDR list);
   `X-Forwarded-For` wins when both are present, so the proxy must set (or append to) it and
-  never pass the client's own value through. Idle buckets evicted.
+  never pass the client's own value through. Idle buckets evicted. The request log carries no
+  address, except at `LOG_LEVEL=debug`: `client` (the address limits apply to) and `peer`.
 - Creations (REST and hosted MCP) also draw from one bucket shared by all clients,
   `rate_create_global` (default `1000/h`, burst = the whole window, `0` disables), checked after
   the client's own bucket: it caps how fast the storage can grow whatever the number of

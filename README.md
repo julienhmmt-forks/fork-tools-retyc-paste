@@ -144,7 +144,7 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | `RETYC_PASTE_CSP` | strict same-origin policy | Full `Content-Security-Policy` header sent on every response. Every origin added can read decrypted pastes and keys: keep the default unless you trust it. |
 | `RETYC_PASTE_HEAD_SCRIPT` | | Absolute URL of an external script added (`defer`) to the `<head>` of every HTML page. Allow its origin in `RETYC_PASTE_CSP`. It runs in the page and can read keys and decrypted pastes: only use an origin you trust. |
 | `RETYC_PASTE_HEAD_SCRIPT_ATTRS` | | Comma-separated `name=value` attributes of that script tag (`data-*`, `integrity`, `crossorigin`) |
-| `RETYC_PASTE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `RETYC_PASTE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. `debug` adds the `client` (rate-limited address) and `peer` addresses to the request log, to check the reverse proxy setup; they are never logged otherwise |
 | `RETYC_PASTE_LOG_FORMAT` | `text` | `text` or `json` |
 
 Subcommands: `serve`, `purge`, `mcp`, `create` (reads stdin, prints the URL), `get <url>`,
