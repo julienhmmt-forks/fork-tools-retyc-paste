@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -201,17 +202,37 @@ func (s *Store) Create(ctx context.Context, p *store.Paste) error {
 	}
 	opts := minio.PutObjectOptions{ContentType: "application/json"}
 	opts.SetMatchETagExcept("*") // If-None-Match: * (never overwrite)
-	if p.ExpiresAt != nil {
-		// The index entry is written first: if the paste PUT then fails, the
-		// entry is a harmless leftover that Purge drops, whereas a paste
-		// without index entry would never be purged.
-		bucket := p.ExpiresAt.UTC().Format(hourLayout)
-		opts.UserMetadata = map[string]string{metaExpiry: bucket}
-		if _, err := s.c.PutObject(ctx, s.bucket, s.expiryKey(bucket, p.ID), bytes.NewReader(nil), 0, minio.PutObjectOptions{}); err != nil {
-			return fmt.Errorf("s3 store: put expiry index: %w", err)
-		}
+	if p.ExpiresAt == nil {
+		return s.putPaste(ctx, p.ID, data, opts)
 	}
-	if _, err := s.c.PutObject(ctx, s.bucket, s.pasteKey(p.ID), bytes.NewReader(data), int64(len(data)), opts); err != nil {
+	// The index entry and the paste are written concurrently (one round trip
+	// instead of two). A paste must never exist without its index entry, or
+	// Purge would never find it: if the index PUT fails, the paste is deleted
+	// again. A leftover index entry (paste PUT failed) is harmless: Purge
+	// drops it.
+	bucket := p.ExpiresAt.UTC().Format(hourLayout)
+	opts.UserMetadata = map[string]string{metaExpiry: bucket}
+	var idxErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, idxErr = s.c.PutObject(ctx, s.bucket, s.expiryKey(bucket, p.ID), bytes.NewReader(nil), 0, minio.PutObjectOptions{})
+	})
+	err = s.putPaste(ctx, p.ID, data, opts)
+	wg.Wait()
+	if idxErr == nil || err != nil {
+		return err
+	}
+	// Detached: a client disconnect must not leave an unindexed paste.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
+	defer cancel()
+	if rmErr := s.c.RemoveObject(dctx, s.bucket, s.pasteKey(p.ID), minio.RemoveObjectOptions{}); rmErr != nil {
+		return fmt.Errorf("s3 store: put expiry index: %w (paste not rolled back: %w)", idxErr, rmErr)
+	}
+	return fmt.Errorf("s3 store: put expiry index: %w", idxErr)
+}
+
+func (s *Store) putPaste(ctx context.Context, id string, data []byte, opts minio.PutObjectOptions) error {
+	if _, err := s.c.PutObject(ctx, s.bucket, s.pasteKey(id), bytes.NewReader(data), int64(len(data)), opts); err != nil {
 		if isPrecondition(err) {
 			return store.ErrExists
 		}
@@ -267,7 +288,7 @@ func (s *Store) Get(ctx context.Context, id string) (*store.Paste, error) {
 //
 // Once the claim exists the paste is unreadable through Take, so it must be
 // deleted, otherwise it would come back when the claim is purged. The claim
-// and the delete therefore run detached from ctx (a client disconnect must
+// (written while the paste is read) and the delete therefore run detached from ctx (a client disconnect must
 // not abort them) under takeTimeout, the delete is retried, and the paste is
 // only returned once it is gone. If all attempts fail, Purge deletes the
 // paste when the claim becomes stale.
@@ -275,24 +296,39 @@ func (s *Store) Take(ctx context.Context, id string) (*store.Paste, error) {
 	if !store.ValidID(id) {
 		return nil, store.ErrNotFound
 	}
+	// The claim and the read are independent: they run concurrently. The
+	// claim is detached from ctx from the start, see above.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
+	defer cancel()
+	var claimErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		claim := minio.PutObjectOptions{}
+		claim.SetMatchETagExcept("*")
+		_, claimErr = s.c.PutObject(dctx, s.bucket, s.claimKey(id), bytes.NewReader(nil), 0, claim)
+	})
 	p, etag, err := s.read(ctx, id)
+	wg.Wait()
+	switch {
+	case claimErr != nil && isPrecondition(claimErr):
+		return nil, store.ErrNotFound // another reader won
+	case claimErr != nil:
+		return nil, fmt.Errorf("s3 store: claim: %w", claimErr)
+	case err != nil:
+		// Nothing to take (or the read failed before any delete): drop our
+		// claim so that it cannot later mark a paste as abandoned.
+		_ = s.c.RemoveObject(dctx, s.bucket, s.claimKey(id), minio.RemoveObjectOptions{})
+		return nil, err
+	}
+	// The index entry is removed alongside the paste. If the paste delete
+	// fails, Purge still deletes it through the stale claim, so the index
+	// entry is not needed anymore.
+	wg.Go(func() { s.removeIndex(dctx, p) })
+	err = s.removePaste(dctx, id, etag)
+	wg.Wait()
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
-	defer cancel()
-	claim := minio.PutObjectOptions{}
-	claim.SetMatchETagExcept("*")
-	if _, err := s.c.PutObject(ctx, s.bucket, s.claimKey(id), bytes.NewReader(nil), 0, claim); err != nil {
-		if isPrecondition(err) {
-			return nil, store.ErrNotFound // another reader won
-		}
-		return nil, fmt.Errorf("s3 store: claim: %w", err)
-	}
-	if err := s.removePaste(ctx, id, etag); err != nil {
-		return nil, err
-	}
-	s.removeIndex(ctx, p)
 	return p, nil
 }
 

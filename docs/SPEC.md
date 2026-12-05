@@ -187,9 +187,10 @@ type Store interface {
   refreshes the tombstone mtime, then reads from the open descriptor. `Purge` removes
   leftover tombstones and temp files older than 1h.
 - `s3`: any S3-compatible endpoint (AWS, RustFS, Garage, Ceph, Scaleway, OVH...). Object
-  `pastes/<id>.json`, plus an empty index object `expiry/<YYYYMMDDHH>/<id>` written **before**
-  the paste, so `Purge` only lists past hour buckets and never misses a paste. `Take` writes
-  a claim object with `If-None-Match: *` (one winner), then deletes the paste with
+  `pastes/<id>.json`, plus an empty index object `expiry/<YYYYMMDDHH>/<id>` written
+  concurrently with the paste (the paste is deleted again if the index write fails), so
+  `Purge` only lists past hour buckets and never misses a paste. `Take` writes a claim object
+  with `If-None-Match: *` (one winner) while reading the paste, then deletes the paste with
   `If-Match: <etag>`, detached from the request context and retried; the paste is returned
   only once deleted. `Purge` deletes the paste behind a claim older than 1h, so a claimed
   paste never becomes readable again. Providers that ignore conditional requests degrade to

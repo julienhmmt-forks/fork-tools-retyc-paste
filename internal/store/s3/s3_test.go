@@ -304,3 +304,15 @@ func TestTakeSurvivesCancelAfterClaim(t *testing.T) {
 		t.Fatalf("paste survived a take: %v", err)
 	}
 }
+
+// The claim is written while the paste is read: a Take on a missing paste
+// must not leave it behind, or it could later condemn a paste with that id.
+func TestTakeMissingLeavesNoClaim(t *testing.T) {
+	s := newTestStore(t, testConfig(t), nil)
+	if _, err := s.Take(t.Context(), storetest.RandomID()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("take: %v, want ErrNotFound", err)
+	}
+	if keys := s.keys(t, ""); len(keys) != 0 {
+		t.Fatalf("objects left: %v", keys)
+	}
+}
