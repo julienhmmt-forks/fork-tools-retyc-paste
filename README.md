@@ -324,6 +324,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 If you run a modified version as a network service, you must offer its source to your users.
 
 The AGPL covers the code, not the Retyc brand. The Retyc name and logo, including the images that carry them
-(`.media/Retyc_Logo_Blue.png`, and in `web/src/static/`: `logo.png`, `favicon.svg`, `apple-touch-icon.png`,
+(`.media/Retyc_Logo_Blue.png`, and in `web/src/static/`: `logo.png`, `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`,
 `icon-*.png`, `og.png`), are not open source: all rights reserved. If you publish a fork or run a rebranded instance,
 replace them with your own.
