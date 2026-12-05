@@ -24,6 +24,7 @@ func TestLocalBackend(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.AllowServerEncryption = false // the local backend never needs it
+	cfg.RateCreate = config.Rate{}    // tests create pastes in a row
 	srv, err := server.New(paste.NewService(st, cfg, nil), server.Options{Version: "test"})
 	if err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ export interface Published {
 /** Built-in settings used when /api/v1/config cannot be loaded. */
 export const DEFAULT_CONFIG: Config = {
   version: "",
-  max_size: 1048576,
+  max_size: 131072,
   expirations: ["5m", "1h", "1d", "1w", "1mo"],
   default_expiration: "1d",
   allow_never: false,

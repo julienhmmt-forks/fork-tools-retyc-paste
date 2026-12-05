@@ -595,7 +595,7 @@
           "max_size": {
             "description": "Maximum paste size in bytes (decoded ciphertext, or UTF-8 text in plaintext mode).",
             "examples": [
-              1048576
+              131072
             ],
             "format": "int64",
             "type": "integer"

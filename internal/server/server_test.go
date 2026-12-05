@@ -131,7 +131,7 @@ func TestConfigEndpoint(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 	c := decode[configResponse](t, w)
-	if c.Version != "1.2.3" || c.MaxSize != 1<<20 || c.DefaultExpiration != "1d" || c.AllowNever ||
+	if c.Version != "1.2.3" || c.MaxSize != 128<<10 || c.DefaultExpiration != "1d" || c.AllowNever ||
 		!c.AllowServerEncryption || strings.Join(c.Expirations, ",") != "5m,1h,1d,1w,1mo" {
 		t.Fatalf("config = %+v", c)
 	}

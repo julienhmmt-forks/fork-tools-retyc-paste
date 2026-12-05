@@ -124,13 +124,13 @@ Precedence: flags > environment (`RETYC_PASTE_*`) > optional YAML file (`--confi
 | `RETYC_PASTE_S3_SECRET_KEY` | | S3 secret key (env or YAML only, no flag) |
 | `RETYC_PASTE_S3_USE_PATH_STYLE` | `false` | Path-style addressing (RustFS, Garage, Ceph) |
 | `RETYC_PASTE_S3_INSECURE` | `false` | Skip S3 TLS certificate verification (logs a warning) |
-| `RETYC_PASTE_MAX_SIZE` | `1MiB` | Maximum paste size (bytes, `KiB`/`MiB` suffix) |
+| `RETYC_PASTE_MAX_SIZE` | `128KiB` | Maximum paste size (bytes, `KiB`/`MiB` suffix) |
 | `RETYC_PASTE_EXPIRATIONS` | `5m,1h,1d,1w,1mo` | Allowed expirations (`s`, `m`, `h`, `d`, `w`, `mo`, `y`) |
 | `RETYC_PASTE_DEFAULT_EXPIRATION` | `1d` | Default expiration |
 | `RETYC_PASTE_ALLOW_NEVER` | `false` | Allow pastes that never expire |
 | `RETYC_PASTE_ALLOW_SERVER_ENCRYPTION` | `true` | Accept plaintext and encrypt server-side (API/MCP) |
-| `RETYC_PASTE_RATE_CREATE` | `10/m` | Create (and delete) rate per client IP, `0` disables |
-| `RETYC_PASTE_RATE_CREATE_BURST` | `5` | Create burst |
+| `RETYC_PASTE_RATE_CREATE` | `2/m` | Create (and delete) rate per client IP (one every 30 s), `0` disables |
+| `RETYC_PASTE_RATE_CREATE_BURST` | `2` | Create burst |
 | `RETYC_PASTE_RATE_READ` | `120/m` | Read rate per client IP, `0` disables |
 | `RETYC_PASTE_RATE_READ_BURST` | `30` | Read burst |
 | `RETYC_PASTE_RATE_MCP` | `10/m` | Hosted MCP `get_paste` rate per client IP (server-side decryption) |

@@ -26,7 +26,7 @@ type statusResponse struct {
 
 type configResponse struct {
 	Version               string   `json:"version" required:"true" description:"Server version." example:"1.0.0"`
-	MaxSize               int64    `json:"max_size" required:"true" description:"Maximum paste size in bytes (decoded ciphertext, or UTF-8 text in plaintext mode)." example:"1048576"`
+	MaxSize               int64    `json:"max_size" required:"true" description:"Maximum paste size in bytes (decoded ciphertext, or UTF-8 text in plaintext mode)." example:"131072"`
 	Expirations           []string `json:"expirations" required:"true" description:"Accepted values for expires_in (besides never, see allow_never)." example:"[\"5m\",\"1h\",\"1d\",\"1w\",\"1mo\"]"`
 	DefaultExpiration     string   `json:"default_expiration" required:"true" description:"Expiration used when expires_in is omitted." example:"1d"`
 	AllowNever            bool     `json:"allow_never" required:"true" description:"Whether expires_in may be \"never\"."`

@@ -12,7 +12,7 @@ import (
 
 // CreateInput are the create_paste arguments.
 type CreateInput struct {
-	Text             string `json:"text" jsonschema:"The exact text to share (UTF-8): code, logs, notes, a document, a configuration file... Must fit the server size limit (1 MiB by default)."`
+	Text             string `json:"text" jsonschema:"The exact text to share (UTF-8): code, logs, notes, a document, a configuration file... Must fit the server size limit (128 KiB by default)."`
 	ExpiresIn        string `json:"expires_in,omitempty" jsonschema:"How long the link works. Omit to use the server default (usually 1d = one day)."`
 	BurnAfterReading bool   `json:"burn_after_reading,omitempty" jsonschema:"If true, the paste is deleted the first time someone opens the link, so it can be read only once. Use it for secrets (passwords, API keys). Default false."`
 	Password         string `json:"password,omitempty" jsonschema:"Optional extra password needed to open the link. Only set it if the user asks for one, and remind them to share it separately."`

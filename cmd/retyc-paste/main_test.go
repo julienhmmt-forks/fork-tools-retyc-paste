@@ -46,7 +46,9 @@ func TestCreateGetPurge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(paste.NewService(st, config.Default(), nil), server.Options{Version: "t"})
+	cfg := config.Default()
+	cfg.RateCreate = config.Rate{} // tests create pastes in a row
+	srv, err := server.New(paste.NewService(st, cfg, nil), server.Options{Version: "t"})
 	if err != nil {
 		t.Fatal(err)
 	}

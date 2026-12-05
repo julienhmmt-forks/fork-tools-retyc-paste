@@ -64,7 +64,7 @@ header, pass. This matters because a `text/plain` POST is a CORS "simple request
 
 ### `GET /api/v1/config`
 ```json
-{"version":"1.0.0","max_size":1048576,"expirations":["5m","1h","1d","1w","1mo"],
+{"version":"1.0.0","max_size":131072,"expirations":["5m","1h","1d","1w","1mo"],
  "default_expiration":"1d","allow_never":false,"allow_server_encryption":true}
 ```
 
@@ -259,8 +259,8 @@ type Store interface {
 Flags > env (`RETYC_PASTE_*`) > optional YAML file (`--config`). Keys (env form):
 `LISTEN` (`:8080`), `METRICS_LISTEN` (`127.0.0.1:9090`, `off` disables probes and metrics; the container image sets `:9090`), `PUBLIC_URL`, `STORAGE` (`local`|`s3`), `DATA_DIR` (`./data`),
 `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`,
-`S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (1 MiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
-`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (e.g. `10/m`), `RATE_CREATE_BURST`,
+`S3_USE_PATH_STYLE`, `S3_INSECURE`, `MAX_SIZE` (128 KiB), `EXPIRATIONS`, `DEFAULT_EXPIRATION`,
+`ALLOW_NEVER`, `ALLOW_SERVER_ENCRYPTION`, `RATE_CREATE` (`2/m`: one paste every 30 s), `RATE_CREATE_BURST` (`2`),
 `RATE_READ` (`120/m`), `RATE_READ_BURST`, `RATE_MCP` (`10/m`), `RATE_MCP_BURST`,
 `TRUSTED_PROXIES`, `PURGE_INTERVAL`, `MCP_ENABLED`, `MCP_MAX_CONCURRENT` (`4`),
 `WEBMCP_ORIGIN_TRIAL`, `CSP`, `HEAD_SCRIPT`, `HEAD_SCRIPT_ATTRS`, `LOG_LEVEL`, `LOG_FORMAT` (`text`|`json`). `PUBLIC_URL` is an origin (no path).
