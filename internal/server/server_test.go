@@ -619,6 +619,30 @@ func TestHeadScript(t *testing.T) {
 	}
 }
 
+func TestStaticVersion(t *testing.T) {
+	fsys := fstest.MapFS{
+		"index.html":    {Data: []byte("<footer>%%VERSION%%</footer>")},
+		"index.html.br": {Data: []byte("stale br")},
+		"robots.txt":    {Data: []byte("%%VERSION%%")},
+		"assets/app.js": {Data: []byte("x = '%%VERSION%%'")},
+	}
+	e := newEnv(t, nil, fsys)
+	if w := e.do(t, "GET", "/", nil, map[string]string{"Accept-Encoding": "br"}); w.Body.String() != "<footer>v1.2.3</footer>" ||
+		w.Header().Get("Content-Encoding") != "" {
+		t.Errorf("index: %q (%s)", w.Body, w.Header().Get("Content-Encoding"))
+	}
+	for _, p := range []string{"/robots.txt", "/assets/app.js"} {
+		if w := e.do(t, "GET", p, nil, nil); !strings.Contains(w.Body.String(), "%%VERSION%%") {
+			t.Errorf("%s rewritten: %q", p, w.Body)
+		}
+	}
+	for in, want := range map[string]string{"1.2.3": "v1.2.3", "dev": "dev", "": "dev", "0.1.0-SNAPSHOT-abc": "v0.1.0-SNAPSHOT-abc"} {
+		if got := displayVersion(in); got != want {
+			t.Errorf("displayVersion(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestStaticOrigin(t *testing.T) {
 	get := func(t *testing.T, e *env, path, ae string) *httptest.ResponseRecorder {
 		t.Helper()

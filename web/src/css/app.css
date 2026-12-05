@@ -32,6 +32,9 @@
   .site-footer nav {
     @apply flex items-center gap-4;
   }
+  .site-version {
+    @apply font-mono text-xs text-dimmed;
+  }
 
   /* ---------- Cards ---------- */
   .card {
