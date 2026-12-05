@@ -80,6 +80,24 @@ func TestLocalBackend(t *testing.T) {
 		t.Fatalf("get: %v %+v", err, res)
 	}
 
+	// A burn-after-reading paste is not destroyed by a call without its password.
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "once", "password": "pw", "burn_after_reading": true}})
+	if err != nil || res.IsError {
+		t.Fatalf("create burn: %v %+v", err, res)
+	}
+	data, _ = json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_paste", Arguments: map[string]any{"url": out.URL}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "password required") {
+		t.Fatalf("get without password: %v %+v", err, res)
+	}
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_paste", Arguments: map[string]any{"url": out.URL, "password": "pw"}})
+	if err != nil || res.IsError || res.Content[0].(*mcp.TextContent).Text != "once" {
+		t.Fatalf("get with password after a refused call: %v %+v", err, res)
+	}
+
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "x", "expires_in": "42y"}})
 	if err != nil || !res.IsError {
 		t.Fatalf("expected tool error: %v %+v", err, res)

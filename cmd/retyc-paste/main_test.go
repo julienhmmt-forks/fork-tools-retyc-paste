@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -81,6 +82,25 @@ func TestCreateGetPurge(t *testing.T) {
 	out.Reset()
 	if err := run(ctx, []string{"get", "--server", ts.URL, url}, nil, &out, &errb); err != nil || out.String() != "secret" {
 		t.Fatalf("get with password: %q %v", out.String(), err)
+	}
+
+	// Without a password (and no terminal to ask), a burn-after-reading
+	// paste is refused before the read that would destroy it.
+	out.Reset()
+	if err := run(ctx, []string{"create", "--server", ts.URL, "--password", "--burn"}, strings.NewReader("once"), &out, &errb); err != nil {
+		t.Fatal(err)
+	}
+	url = strings.TrimSpace(out.String())
+	t.Setenv(envPassword, "")
+	defer func(p string) { ttyPath = p }(ttyPath)
+	ttyPath = filepath.Join(dir, "no-tty")
+	if err := run(ctx, []string{"get", "--server", ts.URL, url}, nil, &out, &errb); err == nil {
+		t.Fatal("get without a password succeeded")
+	}
+	t.Setenv(envPassword, "pw")
+	out.Reset()
+	if err := run(ctx, []string{"get", "--server", ts.URL, url}, nil, &out, &errb); err != nil || out.String() != "once" {
+		t.Fatalf("get after a refused read: %q %v", out.String(), err)
 	}
 
 	out.Reset()
