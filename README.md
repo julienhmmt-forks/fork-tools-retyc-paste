@@ -13,9 +13,6 @@
 > burn-after-reading, optional password and automatic expiry. No accounts, no tracking, text only. Public instance:
 > **[paste.retyc.com](https://paste.retyc.com)**.
 
-<!-- TODO: add a screenshot -->
-![Screenshot placeholder](docs/screenshot.png)
-
 ---
 
 ## What is Retyc?
