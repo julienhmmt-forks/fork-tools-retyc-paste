@@ -94,7 +94,7 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		if _, err := s.Get(ctx, id); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("get: %v", err)
 		}
-		if _, err := s.Take(ctx, id); !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.Take(ctx, id, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("take: %v", err)
 		}
 		if err := s.Delete(ctx, id); !errors.Is(err, store.ErrNotFound) {
@@ -125,15 +125,76 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		if err := s.Create(ctx, p); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.Take(ctx, p.ID)
+		got, err := s.Take(ctx, p.ID, nil)
 		if err != nil || !bytes.Equal(got.Ciphertext, p.Ciphertext) || !got.BurnAfterRead {
 			t.Fatalf("take: %+v %v", got, err)
 		}
-		if _, err := s.Take(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.Take(ctx, p.ID, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("second take: %v", err)
 		}
 		if _, err := s.Get(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("get after take: %v", err)
+		}
+	})
+
+	t.Run("TakeSeen", func(t *testing.T) {
+		s := newStore(t)
+		p := newPaste(time.Hour, true)
+		if err := s.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		seen, err := s.Get(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Take(ctx, p.ID, seen)
+		if err != nil || !bytes.Equal(got.Ciphertext, p.Ciphertext) {
+			t.Fatalf("take: %+v %v", got, err)
+		}
+		if _, err := s.Take(ctx, p.ID, seen); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("second take: %v", err)
+		}
+		if _, err := s.Get(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("get after take: %v", err)
+		}
+	})
+
+	// A paste deleted (or re-created) after Get must not be returned from
+	// the stale copy.
+	t.Run("TakeSeenGone", func(t *testing.T) {
+		s := newStore(t)
+		p := newPaste(time.Hour, true)
+		if err := s.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		seen, err := s.Get(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Delete(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Take(ctx, p.ID, seen); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("take of a deleted paste: %v", err)
+		}
+		again := newPaste(time.Hour, true)
+		again.ID = p.ID
+		if err := s.Create(ctx, again); err != nil {
+			t.Fatalf("re-create: %v", err)
+		}
+		got, err := s.Take(ctx, p.ID, seen)
+		if err == nil && !bytes.Equal(got.Ciphertext, again.Ciphertext) {
+			t.Fatal("take returned the stale copy of a re-created paste")
+		}
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("take of a re-created paste: %v", err)
+		}
+		// The re-created paste was not taken: it must stay readable.
+		if got, err := s.Take(ctx, p.ID, nil); err != nil || !bytes.Equal(got.Ciphertext, again.Ciphertext) {
+			t.Fatalf("take of the re-created paste: %+v %v", got, err)
 		}
 	})
 
@@ -145,13 +206,21 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 			if err := s.Create(ctx, p); err != nil {
 				t.Fatal(err)
 			}
+			seen, err := s.Get(ctx, p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var wins, misses atomic.Int32
 			var wg sync.WaitGroup
 			start := make(chan struct{})
-			for range readers {
+			for i := range readers {
 				wg.Go(func() {
 					<-start
-					_, err := s.Take(ctx, p.ID)
+					var from *store.Paste
+					if i%2 == 0 {
+						from = seen // half the readers reuse a Get
+					}
+					_, err := s.Take(ctx, p.ID, from)
 					switch {
 					case err == nil:
 						wins.Add(1)

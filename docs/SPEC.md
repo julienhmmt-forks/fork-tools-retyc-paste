@@ -168,12 +168,15 @@ type Paste struct {
     CreatedAt       time.Time  `json:"created_at"`
     ExpiresAt       *time.Time `json:"expires_at,omitempty"`
     DeleteTokenHash string     `json:"delete_token_hash"`
+    Rev             string     `json:"-"` // stored version (S3 ETag), set by Get
 }
 
 type Store interface {
     Create(ctx context.Context, p *Paste) error            // ErrExists if id taken
     Get(ctx context.Context, id string) (*Paste, error)    // ErrNotFound
-    Take(ctx context.Context, id string) (*Paste, error)   // atomic get+delete (burn)
+    Take(ctx context.Context, id string, seen *Paste) (*Paste, error)
+                                                           // atomic get+delete (burn); seen: the
+                                                           // paste from Get, saves a re-read
     Delete(ctx context.Context, id string) error           // ErrNotFound
     Purge(ctx context.Context, now time.Time) (int, error) // remove expired, return count
     Ping(ctx context.Context) error
@@ -190,11 +193,11 @@ type Store interface {
   `pastes/<id>.json`, plus an empty index object `expiry/<YYYYMMDDHH>/<id>` written
   concurrently with the paste (the paste is deleted again if the index write fails), so
   `Purge` only lists past hour buckets and never misses a paste. `Take` writes a claim object
-  with `If-None-Match: *` (one winner) while reading the paste, then deletes the paste with
-  `If-Match: <etag>`, detached from the request context and retried; the paste is returned
-  only once deleted. `Purge` deletes the paste behind a claim older than 1h, so a claimed
-  paste never becomes readable again. Providers that ignore conditional requests degrade to
-  best effort. Recommend an S3 lifecycle rule as a safety net.
+  with `If-None-Match: *` (one winner), reading the paste meanwhile unless the caller passes
+  the one it got from `Get`, then deletes the paste with `If-Match: <etag>`, detached from
+  the request context and retried; the paste is returned only once deleted. `Purge` deletes
+  the paste behind a claim older than 1h, so a claimed paste never becomes readable again.
+  Providers that ignore conditional requests degrade to best effort. Recommend an S3 lifecycle rule as a safety net.
 
 ## 6. Limits, expiration, purge
 

@@ -296,7 +296,7 @@ func (s *Service) GetChecked(ctx context.Context, id string, check func(*store.P
 	if !p.BurnAfterRead {
 		return p, nil
 	}
-	p, err = s.store.Take(ctx, id)
+	p, err = s.store.Take(ctx, id, p)
 	if err != nil {
 		return nil, s.mapStoreErr(err)
 	}

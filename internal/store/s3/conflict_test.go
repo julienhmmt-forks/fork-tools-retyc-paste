@@ -107,7 +107,7 @@ func TestTakeClaimConflictIsNotFound(t *testing.T) {
 			ContentLength: int64(len(body)),
 		}
 	})
-	if _, err := s.Take(t.Context(), p.ID); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Take(t.Context(), p.ID, nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("take: %v, want ErrNotFound", err)
 	}
 }

@@ -28,6 +28,9 @@ type Paste struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
 	DeleteTokenHash string     `json:"delete_token_hash"`
+	// Rev identifies the stored version of the paste (an S3 ETag). It is
+	// set by Get on stores that have one, never serialised.
+	Rev string `json:"-"`
 }
 
 // Expired reports whether the paste has expired at now.
@@ -43,7 +46,10 @@ type Store interface {
 	Get(ctx context.Context, id string) (*Paste, error)
 	// Take atomically reads and deletes a paste (burn after reading): among
 	// concurrent callers at most one gets the paste, others get ErrNotFound.
-	Take(ctx context.Context, id string) (*Paste, error)
+	// seen, if not nil, is the paste as just returned by Get: a store may
+	// then skip reading it again, delete only that revision and return seen
+	// (ErrNotFound if the paste is gone).
+	Take(ctx context.Context, id string, seen *Paste) (*Paste, error)
 	// Delete removes a paste or returns ErrNotFound.
 	Delete(ctx context.Context, id string) error
 	// Purge removes pastes expired at now and returns how many were removed.

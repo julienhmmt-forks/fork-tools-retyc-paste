@@ -241,32 +241,33 @@ func (s *Store) putPaste(ctx context.Context, id string, data []byte, opts minio
 	return nil
 }
 
-func (s *Store) read(ctx context.Context, id string) (*store.Paste, string, error) {
+func (s *Store) read(ctx context.Context, id string) (*store.Paste, error) {
 	obj, err := s.c.GetObject(ctx, s.bucket, s.pasteKey(id), minio.GetObjectOptions{})
 	if err != nil {
-		return nil, "", fmt.Errorf("s3 store: get: %w", err)
+		return nil, fmt.Errorf("s3 store: get: %w", err)
 	}
 	defer obj.Close()
 	info, err := obj.Stat()
 	if err != nil {
 		if isNotFound(err) {
-			return nil, "", store.ErrNotFound
+			return nil, store.ErrNotFound
 		}
-		return nil, "", fmt.Errorf("s3 store: get: %w", err)
+		return nil, fmt.Errorf("s3 store: get: %w", err)
 	}
 	data := make([]byte, 0, max(info.Size, 0))
 	data, err = readAll(obj, data)
 	if err != nil {
 		if isNotFound(err) {
-			return nil, "", store.ErrNotFound
+			return nil, store.ErrNotFound
 		}
-		return nil, "", fmt.Errorf("s3 store: read: %w", err)
+		return nil, fmt.Errorf("s3 store: read: %w", err)
 	}
 	var p store.Paste
 	if err := json.Unmarshal(data, &p); err != nil {
-		return nil, "", fmt.Errorf("s3 store: decode %s: %w", id, err)
+		return nil, fmt.Errorf("s3 store: decode %s: %w", id, err)
 	}
-	return &p, info.ETag, nil
+	p.Rev = info.ETag
+	return &p, nil
 }
 
 func readAll(r io.Reader, buf []byte) ([]byte, error) {
@@ -280,24 +281,26 @@ func (s *Store) Get(ctx context.Context, id string) (*store.Paste, error) {
 	if !store.ValidID(id) {
 		return nil, store.ErrNotFound
 	}
-	p, _, err := s.read(ctx, id)
-	return p, err
+	return s.read(ctx, id)
 }
 
 // Take implements store.Store.
 //
 // Once the claim exists the paste is unreadable through Take, so it must be
 // deleted, otherwise it would come back when the claim is purged. The claim
-// (written while the paste is read) and the delete therefore run detached from ctx (a client disconnect must
+// and the delete therefore run detached from ctx (a client disconnect must
 // not abort them) under takeTimeout, the delete is retried, and the paste is
 // only returned once it is gone. If all attempts fail, Purge deletes the
 // paste when the claim becomes stale.
-func (s *Store) Take(ctx context.Context, id string) (*store.Paste, error) {
+//
+// If seen carries a revision (it comes from Get), the paste is not read
+// again: deleting with If-Match on that revision guarantees that seen is
+// exactly what was taken. Otherwise the paste is read while the claim is
+// written.
+func (s *Store) Take(ctx context.Context, id string, seen *store.Paste) (*store.Paste, error) {
 	if !store.ValidID(id) {
 		return nil, store.ErrNotFound
 	}
-	// The claim and the read are independent: they run concurrently. The
-	// claim is detached from ctx from the start, see above.
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), takeTimeout)
 	defer cancel()
 	var claimErr error
@@ -307,7 +310,10 @@ func (s *Store) Take(ctx context.Context, id string) (*store.Paste, error) {
 		claim.SetMatchETagExcept("*")
 		_, claimErr = s.c.PutObject(dctx, s.bucket, s.claimKey(id), bytes.NewReader(nil), 0, claim)
 	})
-	p, etag, err := s.read(ctx, id)
+	p, err := seen, error(nil)
+	if seen == nil || seen.ID != id || seen.Rev == "" {
+		p, err = s.read(ctx, id)
+	}
 	wg.Wait()
 	switch {
 	case claimErr != nil && isPrecondition(claimErr):
@@ -317,19 +323,30 @@ func (s *Store) Take(ctx context.Context, id string) (*store.Paste, error) {
 	case err != nil:
 		// Nothing to take (or the read failed before any delete): drop our
 		// claim so that it cannot later mark a paste as abandoned.
-		_ = s.c.RemoveObject(dctx, s.bucket, s.claimKey(id), minio.RemoveObjectOptions{})
+		s.dropClaim(dctx, id)
 		return nil, err
 	}
 	// The index entry is removed alongside the paste. If the paste delete
 	// fails, Purge still deletes it through the stale claim, so the index
 	// entry is not needed anymore.
 	wg.Go(func() { s.removeIndex(dctx, p) })
-	err = s.removePaste(dctx, id, etag)
+	err = s.removePaste(dctx, id, p.Rev)
 	wg.Wait()
+	if errors.Is(err, store.ErrNotFound) {
+		// The revision we saw is gone (deleted, or taken and re-created):
+		// we hold the claim, so no other Take is deleting it.
+		s.dropClaim(dctx, id)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+// dropClaim removes a claim that guards nothing. Best effort: Purge drops
+// stale claims.
+func (s *Store) dropClaim(ctx context.Context, id string) {
+	_ = s.c.RemoveObject(ctx, s.bucket, s.claimKey(id), minio.RemoveObjectOptions{})
 }
 
 // removePaste deletes the paste if its ETag is still etag, retrying

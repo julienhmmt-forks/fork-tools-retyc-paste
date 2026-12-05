@@ -227,11 +227,11 @@ func TestTakeDeleteFailureNeverResurrects(t *testing.T) {
 			t.Fatal(err)
 		}
 		failID.Store(&p.ID)
-		if got, err := s.Take(ctx, p.ID); err == nil || errors.Is(err, store.ErrNotFound) {
+		if got, err := s.Take(ctx, p.ID, nil); err == nil || errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("take: %v %v, want an internal error", got, err)
 		}
 		failID.Store(nil)
-		if _, err := s.Take(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.Take(ctx, p.ID, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("take of a claimed paste: %v, want ErrNotFound", err)
 		}
 		// A fresh claim may belong to a Take in progress: keep the paste.
@@ -247,7 +247,7 @@ func TestTakeDeleteFailureNeverResurrects(t *testing.T) {
 		if _, err := s.Get(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("claimed paste resurrected: %v", err)
 		}
-		if _, err := s.Take(ctx, p.ID); !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.Take(ctx, p.ID, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("claimed paste resurrected: %v", err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestTakeRetriesDelete(t *testing.T) {
 	if err := s.Create(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Take(ctx, p.ID)
+	got, err := s.Take(ctx, p.ID, nil)
 	if err != nil || !bytes.Equal(got.Ciphertext, p.Ciphertext) {
 		t.Fatalf("take: %+v %v", got, err)
 	}
@@ -294,7 +294,7 @@ func TestTakeSurvivesCancelAfterClaim(t *testing.T) {
 	if err := s.Create(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Take(ctx, p.ID); err != nil {
+	if _, err := s.Take(ctx, p.ID, nil); err != nil {
 		t.Fatalf("take: %v", err)
 	}
 	if ctx.Err() == nil {
@@ -309,10 +309,60 @@ func TestTakeSurvivesCancelAfterClaim(t *testing.T) {
 // must not leave it behind, or it could later condemn a paste with that id.
 func TestTakeMissingLeavesNoClaim(t *testing.T) {
 	s := newTestStore(t, testConfig(t), nil)
-	if _, err := s.Take(t.Context(), storetest.RandomID()); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Take(t.Context(), storetest.RandomID(), nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("take: %v, want ErrNotFound", err)
 	}
 	if keys := s.keys(t, ""); len(keys) != 0 {
 		t.Fatalf("objects left: %v", keys)
+	}
+}
+
+// A Take from a stale Get (paste deleted meanwhile) must not leave its
+// claim behind.
+func TestTakeSeenGoneLeavesNoClaim(t *testing.T) {
+	s := newTestStore(t, testConfig(t), nil)
+	ctx := t.Context()
+	p := burnPaste(time.Hour)
+	if err := s.Create(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := s.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(ctx, p.ID, seen); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("take: %v, want ErrNotFound", err)
+	}
+	if keys := s.keys(t, ""); len(keys) != 0 {
+		t.Fatalf("objects left: %v", keys)
+	}
+}
+
+// Taking a paste just read with Get must not read it again.
+func TestTakeSeenSkipsRead(t *testing.T) {
+	var gets atomic.Int32
+	p := burnPaste(time.Hour)
+	s := newTestStore(t, testConfig(t), func(r *http.Request) error {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pastes/"+p.ID+".json") {
+			gets.Add(1)
+		}
+		return nil
+	})
+	ctx := t.Context()
+	if err := s.Create(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := s.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Take(ctx, p.ID, seen); err != nil {
+		t.Fatal(err)
+	}
+	if n := gets.Load(); n != 1 {
+		t.Fatalf("%d GETs of the paste, want 1", n)
 	}
 }
