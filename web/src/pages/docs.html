@@ -128,7 +128,7 @@
   -H 'Content-Type: application/json' \
   -d '{"ciphertext":"&lt;b64u&gt;","iv":"&lt;b64u&gt;","salt":"&lt;b64u&gt;",
        "password":false,"burn_after_reading":false,"expires_in":"1d"}'</code></pre></div>
-      <p><code>expires_in</code> must be one of the configured values (or <code>never</code> if allowed). <code>max_size</code> applies to the ciphertext or to the UTF-8 text. Success returns <code>201</code> with <code>id</code>, <code>url</code>, <code>delete_token</code> (returned once) and <code>expires_at</code> (<code>null</code> for never). With client-side encryption, <code>url</code> has no key: append <code>#&lt;key&gt;</code> yourself.</p>
+      <p><code>expires_in</code> must be one of the configured values (or <code>never</code> if allowed). <code>max_size</code> applies to the ciphertext or to the UTF-8 text. The official clients (web UI, CLI, MCP) also refuse text over <code>max_size</code> before encrypting it, whatever its compressed size: do the same in your own client so every paste stays readable through the hosted MCP. Success returns <code>201</code> with <code>id</code>, <code>url</code>, <code>delete_token</code> (returned once) and <code>expires_at</code> (<code>null</code> for never). With client-side encryption, <code>url</code> has no key: append <code>#&lt;key&gt;</code> yourself.</p>
 
       <h3><span class="method">GET</span><code>/api/v1/pastes/{id}</code></h3>
       <p>Fetch the encrypted paste. If it was created with <code>burn_after_reading</code>, this read deletes it: only one reader ever gets it. <code>GET /api/v1/pastes/{id}/meta</code> returns its flags without consuming it.</p>

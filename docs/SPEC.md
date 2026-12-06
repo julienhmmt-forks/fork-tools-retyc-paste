@@ -112,9 +112,10 @@ Plaintext body (server-side encryption, only if enabled; detected by the `text` 
 `invalid_language`); with either one the server encrypts in format v2.
 `expires_in` must be one of the configured expirations (or `"never"` if allowed); omitted =
 default. `max_size` applies to the decoded ciphertext (encrypted mode) or to the UTF-8 text
-(plaintext mode). The browser clients (web UI, WebMCP) also hold the UTF-8 text to `max_size`
-before encrypting, so the limit does not depend on how well the text compresses and every paste
-stays readable through the hosted decryption (capped at `max_size`). 201 response:
+(plaintext mode). The official clients (web UI, WebMCP, Go client hence CLI and local MCP) also
+hold the UTF-8 text to `max_size` before encrypting, so the limit does not depend on how well the
+text compresses and every paste stays readable through the hosted decryption (capped at
+`max_size`). 201 response:
 ```json
 {"id":"AbC123xYz789","url":"https://host/p/AbC123xYz789","delete_token":"<b64u>",
  "expires_at":"2026-12-05T10:00:00Z","server_encrypted":false}
