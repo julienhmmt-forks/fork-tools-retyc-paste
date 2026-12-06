@@ -53,5 +53,58 @@
     "ciphertext": "y4CoPs9rlyEujX4AT3qBQ9gwet0s",
     "aad": "retyc-paste:v1:0:0",
     "plaintext": ""
+  },
+  {
+    "name": "v2_title_language",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "",
+    "burn_after_reading": false,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "YNaCCBw3PnvB315p6fuS8M-E_xcOl9kVaxQsSatGBVBcTcbrMop9Fuwoh5Na5552NpQMNDpwHLf9WyVka18d-uPxXCZEFfA1cqaT-CU",
+    "aad": "retyc-paste:v2:0:0",
+    "plaintext": "package main\n\nfunc main() {}\n",
+    "version": 2,
+    "title": "main.go",
+    "language": "go"
+  },
+  {
+    "name": "v2_language_password_burn",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "pässwörd",
+    "burn_after_reading": true,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "1U6EUHLd8tNPg24wFFOwD5cSp9KZvCnJj2JEsDoZiVBk9VjAPvZuWRA1BJX2MCjS0Z-3dLZAnigJl8JQvw",
+    "aad": "retyc-paste:v2:1:1",
+    "plaintext": "--- a\n+++ b\n-old\n+new\n",
+    "version": 2,
+    "language": "diff"
+  },
+  {
+    "name": "v2_title_unicode_empty_text",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "",
+    "burn_after_reading": false,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "YNaCCBw3PnvB32bvCn5s7Thnd6c0FIedb0xuo_SY1AZgjOqk4J8JJCG7B8QqnY6EJKtF9W0GQ_RWUxolEg",
+    "aad": "retyc-paste:v2:0:0",
+    "plaintext": "",
+    "version": 2,
+    "title": "Notes « été » 日本.md"
+  },
+  {
+    "name": "v2_lenient_header",
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "password": "",
+    "burn_after_reading": false,
+    "salt": "ZGVmZ2hpamtsbW5vcHFycw",
+    "iv": "yMnKy8zNzs_Q0dLT",
+    "ciphertext": "zkCZy_DeeyujUMfsump7rnJbo5uHk7hOZoFoS1MOn2jXYtZ7M8UBqRcGg2RTqmKIlnOy0VTrWx7oaghVChkXPDjnUHzOANdlXkiWegRtnN4-mVNf0vMCunVA_NZzhJ4",
+    "aad": "retyc-paste:v2:0:0",
+    "plaintext": "{\"not\":\"a header\"}\nsecond line",
+    "version": 2,
+    "header": "{\"title\":7,\"language\":\"Not Valid\",\"future\":{\"x\":1}}"
   }
 ]

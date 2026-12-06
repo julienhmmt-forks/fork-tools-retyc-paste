@@ -1,4 +1,6 @@
 import { deletePaste, getConfig } from "./api";
+import { MSG_BAD_TITLE, validTitle } from "./crypto";
+import { languageFromTitle, LANGUAGES, PLAINTEXT } from "./languages";
 import { DEFAULT_CONFIG, expirationChoices, publish, type Published } from "./publish";
 import { parsePresets } from "./pure";
 import { openQRDialog } from "./qr";
@@ -18,8 +20,29 @@ const EXPIRATION_LABELS: Record<string, string> = {
 
 const countLines = (s: string) => (s ? s.split("\n").length : 1);
 
+/** Language choices: plain text first, then by label. "" (auto) is a separate option. */
+const LANGUAGE_CHOICES = [...LANGUAGES]
+  .sort((a, b) => (a.id === PLAINTEXT ? -1 : b.id === PLAINTEXT ? 1 : a.label.localeCompare(b.label)))
+  .map((l) => ({ id: l.id, label: l.label }));
+
+/** What "New paste from this" hands over: JSON, or the bare text (older pages). */
+function parseClone(raw: string): { text: string; title: string; language: string } {
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (v && typeof v === "object" && typeof (v as { text?: unknown }).text === "string") {
+      const o = v as { text: string; title?: unknown; language?: unknown };
+      return { text: o.text, title: typeof o.title === "string" ? o.title : "", language: typeof o.language === "string" ? o.language : "" };
+    }
+  } catch {}
+  return { text: raw, title: "", language: "" };
+}
+
 export default () => ({
   text: "",
+  title: "",
+  /** "" = automatic (nothing stored: the viewer guesses from the title or the text). */
+  language: "",
+  languages: LANGUAGE_CHOICES,
   password: "",
   showPw: false,
   burn: false,
@@ -50,8 +73,11 @@ export default () => ({
       const clone = sessionStorage.getItem(CLONE_KEY);
       if (clone !== null) {
         sessionStorage.removeItem(CLONE_KEY);
-        this.text = clone;
-        this.count(clone);
+        const c = parseClone(clone);
+        this.text = c.text;
+        this.title = c.title;
+        this.language = LANGUAGE_CHOICES.some((l) => l.id === c.language) ? c.language : "";
+        this.count(c.text);
       }
     } catch {}
     if (!hasCrypto()) this.error = MSG_NO_CRYPTO;
@@ -131,6 +157,21 @@ export default () => ({
       this.password ? "This paste is password protected. Share the password through another channel." : "",
     ].filter(Boolean).join(" ");
   },
+  /** The title breaks the format's rule (SPEC §2): too long in UTF-8 bytes, or a control character. */
+  get titleInvalid(): boolean {
+    const t = this.title.trim();
+    return t !== "" && !validTitle(t);
+  },
+  get titleInvalidAttr(): string {
+    return String(this.titleInvalid);
+  },
+  get titleError(): string {
+    return MSG_BAD_TITLE;
+  },
+  get autoLabel(): string {
+    const l = languageFromTitle(this.title);
+    return l ? `Auto: ${l.label} (from the file name)` : "Auto-detect";
+  },
   get burnLabel(): string {
     return this.burn ? "true" : "false";
   },
@@ -171,6 +212,11 @@ export default () => ({
       this.error = "Write something first.";
       return;
     }
+    if (this.titleInvalid) {
+      this.error = MSG_BAD_TITLE;
+      document.getElementById("title")?.focus();
+      return;
+    }
     if (this.pwRequired && !this.password) {
       this.error = "This link asks for a password: set one first.";
       document.getElementById("pw")?.focus();
@@ -184,8 +230,12 @@ export default () => ({
         burn: this.burn,
         expiresIn: this.expiration,
         maxSize: this.maxSize,
+        title: this.title.trim(),
+        language: this.language,
       });
       this.text = "";
+      this.title = "";
+      this.language = "";
       this.password = "";
       this.deleted = false;
     } catch (e) {

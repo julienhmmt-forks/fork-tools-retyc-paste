@@ -39,6 +39,8 @@ func (b *LocalBackend) Create(ctx context.Context, _ *mcp.CallToolRequest, in Cr
 		ExpiresIn:        in.ExpiresIn,
 		BurnAfterReading: in.BurnAfterReading,
 		Password:         in.Password,
+		Title:            in.Title,
+		Language:         in.Language,
 	})
 	if err != nil {
 		return nil, err
@@ -88,7 +90,7 @@ func (b *LocalBackend) Get(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	if err != nil {
 		return nil, err
 	}
-	text, err := p.Decrypt(su.Key, in.Password)
+	content, err := p.DecryptContent(su.Key, in.Password)
 	if err != nil {
 		if p.BurnAfterReading {
 			return nil, fmt.Errorf("%w (this burn-after-reading paste was destroyed by the read)", err)
@@ -97,7 +99,9 @@ func (b *LocalBackend) Get(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	}
 	return &GetOutput{
 		ID:               p.ID,
-		Text:             text,
+		Text:             content.Text,
+		Title:            content.Title,
+		Language:         content.Language,
 		BurnAfterReading: p.BurnAfterReading,
 		CreatedAt:        rfc3339(&p.CreatedAt),
 		ExpiresAt:        rfc3339(p.ExpiresAt),

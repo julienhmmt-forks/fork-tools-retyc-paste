@@ -29,6 +29,13 @@ func (e *env) raw(t *testing.T, target, body string, hdr map[string]string) *htt
 // readShareURL fetches and decrypts a share URL through the regular API.
 func readShareURL(t *testing.T, e *env, shareURL, password string) (string, pasteResponse) {
 	t.Helper()
+	c, p := readShareContent(t, e, shareURL, password)
+	return c.Text, p
+}
+
+// readShareContent is readShareURL returning the title and language too.
+func readShareContent(t *testing.T, e *env, shareURL, password string) (crypto.Content, pasteResponse) {
+	t.Helper()
 	id, key, _, err := ParseShareURL(shareURL)
 	if err != nil {
 		t.Fatalf("share URL %q: %v", shareURL, err)
@@ -41,14 +48,14 @@ func readShareURL(t *testing.T, e *env, shareURL, password string) (string, past
 	ct, _ := base64.RawURLEncoding.DecodeString(p.Ciphertext)
 	iv, _ := base64.RawURLEncoding.DecodeString(p.IV)
 	salt, _ := base64.RawURLEncoding.DecodeString(p.Salt)
-	text, err := crypto.Decrypt(key, &crypto.Sealed{
+	c, err := crypto.DecryptContent(key, &crypto.Sealed{
 		Ciphertext: ct, IV: iv, Salt: salt,
-		Flags: crypto.Flags{BurnAfterReading: p.BurnAfterReading, Password: p.Password},
+		Flags: crypto.Flags{BurnAfterReading: p.BurnAfterReading, Password: p.Password, Version: p.Version},
 	}, password, 0)
 	if err != nil {
 		t.Fatalf("decrypt: %v", err)
 	}
-	return text, p
+	return c, p
 }
 
 func TestRawCreate(t *testing.T) {
@@ -104,6 +111,24 @@ func TestRawCreateOptions(t *testing.T) {
 	w = e.raw(t, "/api/v1/pastes?expires=never&burn=true", "x", nil)
 	if w.Code != 201 || w.Header().Get("X-Expires-At") != "never" {
 		t.Fatalf("never: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestRawCreateTitleLanguage(t *testing.T) {
+	e := newEnv(t, nil, nil)
+	w := e.raw(t, "/api/v1/pastes", "-a\n+b\n", map[string]string{"X-Paste-Title": "fix « é ».patch", "X-Paste-Language": "diff"})
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	c, p := readShareContent(t, e, strings.TrimSpace(w.Body.String()), "")
+	if p.Version != 2 || c != (crypto.Content{Text: "-a\n+b\n", Title: "fix « é ».patch", Language: "diff"}) {
+		t.Fatalf("read back %+v %+v", c, p)
+	}
+	for hdr, code := range map[string]string{"X-Paste-Language": "invalid_language", "X-Paste-Title": "invalid_title"} {
+		w := e.raw(t, "/api/v1/pastes", "x", map[string]string{hdr: "Bad\tValue"})
+		if w.Code != 400 || errCode(t, w) != code {
+			t.Fatalf("%s: %d %s", hdr, w.Code, w.Body)
+		}
 	}
 }
 

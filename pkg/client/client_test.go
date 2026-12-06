@@ -74,6 +74,41 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTitleLanguage(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+	c, _ := client.New(ts.URL)
+	created, err := c.Create(ctx, "SELECT 1;\n", client.CreateOptions{Title: "q.sql", Language: "sql"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, p, err := c.Get(ctx, created.URL, "")
+	if err != nil || p.Version != 2 {
+		t.Fatalf("get: %+v %v", p, err)
+	}
+	got, err := p.DecryptContent(mustKey(t, created.URL), "")
+	if err != nil || got != (client.Content{Text: "SELECT 1;\n", Title: "q.sql", Language: "sql"}) {
+		t.Fatalf("content: %+v %v", got, err)
+	}
+	// Without metadata the paste stays in format v1.
+	created, _ = c.Create(ctx, "plain", client.CreateOptions{})
+	if _, p, err := c.Get(ctx, created.URL, ""); err != nil || p.Version != 1 {
+		t.Fatalf("v1: %+v %v", p, err)
+	}
+	if _, err := c.Create(ctx, "x", client.CreateOptions{Language: "Bad Lang"}); err == nil {
+		t.Fatal("invalid language accepted")
+	}
+}
+
+func mustKey(t *testing.T, u string) []byte {
+	t.Helper()
+	su, err := client.ParseShareURL(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return su.Key
+}
+
 func TestBurn(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()

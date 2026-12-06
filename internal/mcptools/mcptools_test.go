@@ -62,7 +62,7 @@ func TestLocalBackend(t *testing.T) {
 		t.Fatalf("tools = %v", names)
 	}
 
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "local zk", "expires_in": "1h"}})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "local zk", "expires_in": "1h", "title": "notes.md", "language": "markdown"}})
 	if err != nil || res.IsError {
 		t.Fatalf("create: %v %+v", err, res)
 	}
@@ -78,6 +78,11 @@ func TestLocalBackend(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "get_paste", Arguments: map[string]any{"url": out.URL}})
 	if err != nil || res.IsError || res.Content[0].(*mcp.TextContent).Text != "local zk" {
 		t.Fatalf("get: %v %+v", err, res)
+	}
+	var got mcptools.GetOutput
+	data, _ = json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(data, &got); err != nil || got.Title != "notes.md" || got.Language != "markdown" {
+		t.Fatalf("get output: %s", data)
 	}
 
 	// A burn-after-reading paste is not destroyed by a call without its password.

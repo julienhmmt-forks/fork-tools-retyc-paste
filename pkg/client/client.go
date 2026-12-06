@@ -176,6 +176,17 @@ type CreateOptions struct {
 	ExpiresIn        string // e.g. "1d"; empty: server default
 	BurnAfterReading bool
 	Password         string // empty: no password
+	// Title and Language are optional (docs/SPEC.md §2): encrypted with the
+	// text, they need a server that accepts format v2.
+	Title    string // title or file name, e.g. "main.go"
+	Language string // syntax for highlighting, e.g. "go", "diff", "plaintext"
+}
+
+// Content is a decrypted paste.
+type Content struct {
+	Text     string
+	Title    string // empty if none
+	Language string // empty if none
 }
 
 // Created is a newly created paste.
@@ -187,6 +198,7 @@ type Created struct {
 }
 
 type createRequest struct {
+	Version          int    `json:"version,omitempty"` // omitted for v1: older servers refuse the field
 	Ciphertext       string `json:"ciphertext"`
 	IV               string `json:"iv"`
 	Salt             string `json:"salt"`
@@ -211,12 +223,18 @@ func (c *Client) Create(ctx context.Context, text string, opts CreateOptions) (*
 	if err != nil {
 		return nil, fmt.Errorf("client: %w", err)
 	}
-	sealed, err := crypto.Encrypt(key, text, opts.Password, opts.BurnAfterReading)
+	sealed, err := crypto.EncryptContent(key, crypto.Content{Text: text, Title: opts.Title, Language: opts.Language},
+		opts.Password, opts.BurnAfterReading)
 	if err != nil {
 		return nil, fmt.Errorf("client: encrypt: %w", err)
 	}
+	version := 0
+	if sealed.Flags.Version != crypto.Version {
+		version = sealed.Flags.Version
+	}
 	var resp createResponse
 	err = c.do(ctx, http.MethodPost, "/api/v1/pastes", createRequest{
+		Version:          version,
 		Ciphertext:       b64.EncodeToString(sealed.Ciphertext),
 		IV:               b64.EncodeToString(sealed.IV),
 		Salt:             b64.EncodeToString(sealed.Salt),
@@ -255,31 +273,38 @@ type Encrypted struct {
 }
 
 // Decrypt decrypts the paste with the key from the share URL and the password
-// (empty if none). The AAD is rebuilt from the flags returned by the server.
+// (empty if none) and returns its text. The AAD is rebuilt from the flags
+// returned by the server.
 func (e *Encrypted) Decrypt(key []byte, password string) (string, error) {
-	if e.Version != crypto.Version {
-		return "", fmt.Errorf("client: unsupported paste version %d", e.Version)
+	c, err := e.DecryptContent(key, password)
+	return c.Text, err
+}
+
+// DecryptContent is Decrypt returning the title and language too.
+func (e *Encrypted) DecryptContent(key []byte, password string) (Content, error) {
+	if !crypto.SupportedVersion(e.Version) {
+		return Content{}, fmt.Errorf("client: unsupported paste version %d", e.Version)
 	}
 	if e.Password && password == "" {
-		return "", ErrPasswordRequired
+		return Content{}, ErrPasswordRequired
 	}
 	ct, err1 := b64.DecodeString(e.Ciphertext)
 	iv, err2 := b64.DecodeString(e.IV)
 	salt, err3 := b64.DecodeString(e.Salt)
 	if err := errors.Join(err1, err2, err3); err != nil {
-		return "", fmt.Errorf("client: invalid paste encoding: %w", err)
+		return Content{}, fmt.Errorf("client: invalid paste encoding: %w", err)
 	}
-	text, err := crypto.Decrypt(key, &crypto.Sealed{
+	c, err := crypto.DecryptContent(key, &crypto.Sealed{
 		Ciphertext: ct, IV: iv, Salt: salt,
-		Flags: crypto.Flags{BurnAfterReading: e.BurnAfterReading, Password: e.Password},
+		Flags: crypto.Flags{BurnAfterReading: e.BurnAfterReading, Password: e.Password, Version: e.Version},
 	}, password, maxPlaintext)
 	if err != nil {
 		if errors.Is(err, crypto.ErrDecrypt) {
-			return "", ErrDecrypt
+			return Content{}, ErrDecrypt
 		}
-		return "", fmt.Errorf("client: %w", err)
+		return Content{}, fmt.Errorf("client: %w", err)
 	}
-	return text, nil
+	return Content(c), nil
 }
 
 func validID(id string) bool {

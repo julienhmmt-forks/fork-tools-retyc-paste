@@ -127,6 +127,8 @@ func (b *hostedBackend) Create(ctx context.Context, req *mcp.CallToolRequest, in
 	}
 	c, err := b.s.createPlain(ctx, paste.PlainInput{
 		Text:             in.Text,
+		Title:            in.Title,
+		Language:         in.Language,
 		Password:         in.Password,
 		BurnAfterReading: in.BurnAfterReading,
 		ExpiresIn:        in.ExpiresIn,
@@ -194,12 +196,12 @@ func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mc
 	default:
 		return nil, errBusy
 	}
-	var text string
+	var content crypto.Content
 	p, err := b.s.svc.GetChecked(ctx, id, func(p *store.Paste) error {
 		// Decrypt before a burn-after-reading paste is consumed, so that a
 		// wrong password does not destroy it.
 		var err error
-		text, err = b.s.svc.Decrypt(p, key, in.Password)
+		content, err = b.s.svc.Decrypt(p, key, in.Password)
 		return err
 	})
 	if err != nil {
@@ -207,7 +209,9 @@ func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mc
 	}
 	return &mcptools.GetOutput{
 		ID:               p.ID,
-		Text:             text,
+		Text:             content.Text,
+		Title:            content.Title,
+		Language:         content.Language,
 		BurnAfterReading: p.BurnAfterRead,
 		CreatedAt:        formatTime(&p.CreatedAt),
 		ExpiresAt:        formatTime(p.ExpiresAt),

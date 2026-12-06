@@ -38,6 +38,7 @@ type configResponse struct {
 // create request; the handler decodes both through createRequest.
 type encryptedCreateBody struct {
 	_                struct{} `additionalProperties:"false"`
+	Version          int      `json:"version,omitempty" enum:"1,2" description:"Crypto format of the ciphertext: 1 (text only) or 2 (encrypted title and language header). Omitted: 1." example:"1"`
 	Ciphertext       string   `json:"ciphertext" required:"true" pattern:"^[A-Za-z0-9_-]+$" minLength:"22" description:"base64url (no padding) of the AES-256-GCM ciphertext with its 16-byte tag appended. Decoded size at most max_size." example:"q83vEjRWeJA_Ilk8ZrLm1nGTPQ"`
 	IV               string   `json:"iv" required:"true" pattern:"^[A-Za-z0-9_-]{16}$" description:"base64url (no padding) of the 12-byte IV." example:"yMnKy8zNzs_Q0dLT"`
 	Salt             string   `json:"salt" required:"true" pattern:"^[A-Za-z0-9_-]{22}$" description:"base64url (no padding) of the 16-byte salt." example:"ZGVmZ2hpamtsbW5vcHFycw"`
@@ -50,6 +51,8 @@ type plaintextCreateBody struct {
 	_                struct{} `additionalProperties:"false"`
 	Text             string   `json:"text" required:"true" minLength:"1" description:"UTF-8 text to encrypt server-side (not zero-knowledge). At most max_size bytes." example:"hello"`
 	Password         string   `json:"password,omitempty" description:"Optional password."`
+	Title            string   `json:"title,omitempty" maxLength:"256" description:"Optional title or file name (at most 256 bytes of UTF-8, no control or bidirectional control characters), encrypted with the text." example:"main.go"`
+	Language         string   `json:"language,omitempty" pattern:"^[a-z0-9][a-z0-9+#._-]{0,31}$" description:"Optional syntax of the text for highlighting, e.g. go, python, diff, markdown; plaintext for none. Encrypted with the text." example:"go"`
 	BurnAfterReading bool     `json:"burn_after_reading" description:"Delete the paste on its first read."`
 	ExpiresIn        string   `json:"expires_in,omitempty" description:"One of the configured expirations (GET /api/v1/config), or \"never\" if allowed. Omitted: default expiration." example:"1d"`
 }
@@ -64,7 +67,7 @@ type createResponse struct {
 
 type pasteResponse struct {
 	ID               string     `json:"id" required:"true" pattern:"^[0-9A-Za-z]{12}$" example:"AbC123xYz789"`
-	Version          int        `json:"version" required:"true" enum:"1" description:"Crypto format version."`
+	Version          int        `json:"version" required:"true" enum:"1,2" description:"Crypto format version."`
 	Ciphertext       string     `json:"ciphertext" required:"true" pattern:"^[A-Za-z0-9_-]+$" description:"base64url (no padding) ciphertext with the GCM tag appended."`
 	IV               string     `json:"iv" required:"true" pattern:"^[A-Za-z0-9_-]{16}$" description:"base64url (no padding) 12-byte IV."`
 	Salt             string     `json:"salt" required:"true" pattern:"^[A-Za-z0-9_-]{22}$" description:"base64url (no padding) 16-byte salt."`
@@ -76,7 +79,7 @@ type pasteResponse struct {
 
 type pasteMetaResponse struct {
 	ID               string     `json:"id" required:"true" pattern:"^[0-9A-Za-z]{12}$" example:"AbC123xYz789"`
-	Version          int        `json:"version" required:"true" enum:"1" description:"Crypto format version."`
+	Version          int        `json:"version" required:"true" enum:"1,2" description:"Crypto format version."`
 	Password         bool       `json:"password" required:"true" description:"A password is needed to decrypt."`
 	BurnAfterReading bool       `json:"burn_after_reading" required:"true" description:"The paste will be deleted by its first GET /api/v1/pastes/{id}."`
 	CreatedAt        time.Time  `json:"created_at" required:"true"`
@@ -98,6 +101,8 @@ type rawCreateParams struct {
 	Expires  string `query:"expires" description:"text/plain body only: one of the configured expirations (GET /api/v1/config), or \"never\" if allowed. Omitted: default expiration." example:"1d"`
 	Burn     string `query:"burn" enum:"1,true,0,false" description:"text/plain body only: 1 or true to delete the paste on its first read."`
 	Password string `header:"X-Paste-Password" description:"text/plain body only: optional password, also needed to read the paste. Never put it in the URL."`
+	Title    string `header:"X-Paste-Title" description:"text/plain body only: optional title or file name (UTF-8, at most 256 bytes), encrypted with the text." example:"main.go"`
+	Language string `header:"X-Paste-Language" description:"text/plain body only: optional syntax for highlighting, e.g. go, diff, markdown." example:"go"`
 }
 
 // rawCreatedHeaders documents the text/plain 201 response of a raw create.

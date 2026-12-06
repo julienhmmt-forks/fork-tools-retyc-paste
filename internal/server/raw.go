@@ -15,7 +15,11 @@ import (
 
 // passwordHeader carries the optional password of a raw text/plain create.
 // It is never accepted in the query string, which ends up in proxy logs.
-const passwordHeader = "X-Paste-Password"
+const (
+	passwordHeader = "X-Paste-Password"
+	titleHeader    = "X-Paste-Title"
+	languageHeader = "X-Paste-Language"
+)
 
 // handleCreateRaw creates a server-encrypted paste from a text/plain body
 // (docs/SPEC.md §4): `curl --data-binary @notes.txt <host>/api/v1/pastes`
@@ -61,6 +65,8 @@ func (s *Server) handleCreateRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := s.createPlain(r.Context(), paste.PlainInput{
 		Text:             string(body),
+		Title:            r.Header.Get(titleHeader),
+		Language:         r.Header.Get(languageHeader),
 		Password:         password,
 		BurnAfterReading: burn,
 		ExpiresIn:        q.Get("expires"),

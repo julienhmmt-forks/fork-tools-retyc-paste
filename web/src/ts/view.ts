@@ -1,12 +1,38 @@
 import { ApiError, getConfig, getMeta, getPaste, type PasteDoc } from "./api";
-import { b64uDecode, decrypt, DecryptError, type Bytes, type Sealed } from "./crypto";
+import { b64uDecode, decryptContent, DecryptError, supportedVersion, type Bytes, type Content, type Sealed } from "./crypto";
+import type { Token } from "marked";
 import { CLONE_KEY } from "./create";
+import { downloadName, findLanguage, languageFromTitle, PLAINTEXT } from "./languages";
 import { countLines, gutterText, MAX_VIEW_BYTES, plaintextLimit } from "./pure";
 import { openQRDialog } from "./qr";
 import { copyText, errorMessage, fmtRemaining, hasCrypto, MSG_GENERIC, MSG_NO_CRYPTO, MSG_NOT_FOUND } from "./util";
 import { setPasteSource } from "./webmcp";
 
 const MSG_BAD_KEY = "The decryption key in this link is invalid or the paste was altered.";
+const MSG_PREVIEW_FAILED = "This Markdown could not be previewed in time: showing its source.";
+
+/** Markdown larger than this is shown as source only. */
+const MAX_PREVIEW_CHARS = 512 * 1024;
+/** marked is quadratic on some inputs: past this delay its worker is stopped. */
+const PREVIEW_DEADLINE_MS = 3000;
+
+/** marked's tokens for a text, lexed in md-worker.ts; rejects past the deadline. */
+function lexMarkdown(src: string, workerURL: string | undefined): Promise<Token[]> {
+  if (!workerURL) return Promise.reject(new Error("no Markdown worker"));
+  return new Promise((resolve, reject) => {
+    const w = new Worker(workerURL, { type: "module" });
+    const finish = (settle: () => void) => {
+      clearTimeout(timer);
+      w.terminate();
+      settle();
+    };
+    const timer = setTimeout(() => finish(() => reject(new Error("Markdown preview timed out"))), PREVIEW_DEADLINE_MS);
+    w.onmessage = (e: MessageEvent<{ tokens?: Token[] }>) =>
+      finish(() => (Array.isArray(e.data?.tokens) ? resolve(e.data.tokens) : reject(new Error("Markdown lexing failed"))));
+    w.onerror = () => finish(() => reject(new Error("Markdown worker failed")));
+    w.postMessage(src);
+  });
+}
 
 type State = "loading" | "error" | "confirm" | "password" | "ready";
 
@@ -17,6 +43,7 @@ export default () => {
   let timer = 0;
   let id = "";
   let limit = MAX_VIEW_BYTES;
+  let mdRendered = false;
   return {
   state: "loading" as State,
   error: "",
@@ -29,6 +56,19 @@ export default () => {
   raw: false,
   burned: false,
   text: "",
+  title: "",
+  /** Language stored in the paste (format v2), "" when none. */
+  language: "",
+  /** Language actually used for highlighting, "" while plain. */
+  hlLanguage: "",
+  hlDetected: false,
+  /** Highlighting on (the reader can switch to plain text, line numbers kept). */
+  colors: true,
+  isMarkdown: false,
+  /** Markdown shown rendered rather than as source. */
+  preview: false,
+  /** Why the preview is not shown ("" when it is, or was never asked for). */
+  previewNote: "",
   lineCount: 0,
   remaining: "",
   created: "",
@@ -39,7 +79,9 @@ export default () => {
   async init() {
     // WebMCP read_current_paste reads through this bridge (it never calls load(): no silent burn).
     setPasteSource({
-      snapshot: () => ({ state: this.state, burn: this.burned, text: this.text, error: this.error }),
+      snapshot: () => ({
+        state: this.state, burn: this.burned, text: this.text, error: this.error, title: this.title, language: this.language,
+      }),
       unlock: async (password: string) => {
         if (this.busy) return false;
         this.pwError = "";
@@ -63,7 +105,7 @@ export default () => {
     // previews (which do not run this script) cannot burn it, and neither can a mere page load.
     try {
       const [meta, cfg] = await Promise.all([getMeta(id), getConfig().catch(() => null)]);
-      if (meta.version !== 1 || meta.id !== id) throw new Error(MSG_GENERIC);
+      if (!supportedVersion(meta.version) || meta.id !== id) throw new Error(MSG_GENERIC);
       limit = plaintextLimit(cfg?.max_size);
       this.burned = meta.burn_after_reading;
     } catch (e) {
@@ -84,7 +126,7 @@ export default () => {
     try {
       // Keep the data in memory: a burned paste cannot be fetched again.
       doc = await getPaste(id);
-      if (doc.version !== 1 || doc.id !== id) throw new Error(MSG_GENERIC);
+      if (!supportedVersion(doc.version) || doc.id !== id) throw new Error(MSG_GENERIC);
     } catch (e) {
       this.busy = false;
       return this.fail(errorMessage(e), e instanceof ApiError && e.status === 404 ? "notfound" : "error");
@@ -116,12 +158,11 @@ export default () => {
       ciphertext: b64uDecode(d.ciphertext),
       iv: b64uDecode(d.iv),
       salt: b64uDecode(d.salt),
-      flags: { burn: d.burn_after_reading, password: d.password },
+      flags: { burn: d.burn_after_reading, password: d.password, version: d.version },
     };
     this.busy = true;
     try {
-      const text = await decrypt(key, sealed, password, limit);
-      this.show(text);
+      this.show(await decryptContent(key, sealed, password, limit));
     } catch (e) {
       if (e instanceof DecryptError && d.password) {
         this.pwError = "Wrong password.";
@@ -140,8 +181,16 @@ export default () => {
     void this.open(this.password);
   },
 
-  show(text: string) {
+  show(c: Content) {
+    const text = c.text;
     this.text = text;
+    this.title = c.title ?? "";
+    this.language = c.language ?? "";
+    // Paste language, else the one implied by the title, else detection (undefined).
+    const lang = this.language || languageFromTitle(this.title)?.id;
+    this.isMarkdown = findLanguage(lang)?.id === "markdown" && text.length <= MAX_PREVIEW_CHARS;
+    this.preview = this.isMarkdown;
+    if (this.title) document.title = `${this.title} — retyc-paste`;
     this.password = "";
     this.state = "ready";
     this.lineCount = countLines(text);
@@ -155,9 +204,51 @@ export default () => {
       const gutter = document.getElementById("code-gutter");
       if (content) content.textContent = text;
       if (gutter) gutter.textContent = gutterText(lc);
+      if (this.preview) void this.renderPreview();
+      void this.colorize(lang);
     });
     this.tick();
     timer = window.setInterval(() => this.tick(), 1000);
+  },
+
+  /** Highlights in the background; the plain text stays shown until it is done. */
+  async colorize(lang: string | undefined) {
+    const el = document.getElementById("code-hl");
+    if (!el) return;
+    try {
+      const { highlight, renderTree } = await import("./highlight");
+      const r = await highlight(this.text, lang);
+      if (!r.tree || !r.language) return;
+      el.replaceChildren(renderTree(r.tree));
+      this.hlLanguage = r.language;
+      this.hlDetected = r.detected;
+    } catch {
+      // Highlighting is cosmetic: on any failure (e.g. a chunk that cannot load) the text stays plain.
+    }
+  },
+
+  async renderPreview() {
+    if (mdRendered) return;
+    mdRendered = true;
+    const el = document.getElementById("md-preview");
+    if (!el) return;
+    this.previewNote = "";
+    try {
+      const [tokens, { renderMarkdown }, { highlight, renderTree }] = await Promise.all([
+        lexMarkdown(this.text, el.dataset.worker),
+        import("./markdown"),
+        import("./highlight"),
+      ]);
+      el.replaceChildren(
+        renderMarkdown(tokens, document, (code, src, lang) => {
+          void highlight(src, findLanguage(lang)?.id ?? PLAINTEXT).then((r) => r.tree && code.replaceChildren(renderTree(r.tree)));
+        }),
+      );
+    } catch {
+      mdRendered = false;
+      this.preview = false;
+      this.previewNote = MSG_PREVIEW_FAILED;
+    }
   },
 
   tick() {
@@ -191,6 +282,48 @@ export default () => {
   },
   get codeClass(): string {
     return "code" + (this.wrap ? " wrap" : "") + (this.raw ? " raw" : "");
+  },
+  get hasTitle(): boolean {
+    return this.title !== "";
+  },
+  get heading(): string {
+    return this.title || "Encrypted paste";
+  },
+  get headingClass(): string {
+    return this.title ? "mb-3 break-all font-mono text-lg font-medium text-highlighted" : "sr-only";
+  },
+  get canColor(): boolean {
+    return this.hlLanguage !== "";
+  },
+  get showColored(): boolean {
+    return this.colors && this.hlLanguage !== "";
+  },
+  get showPlain(): boolean {
+    return !this.showColored;
+  },
+  get hasPreviewNote(): boolean {
+    return this.previewNote !== "";
+  },
+  get showCode(): boolean {
+    return !this.preview;
+  },
+  get colorsPressed(): string {
+    return String(this.colors);
+  },
+  get previewPressed(): string {
+    return String(this.preview);
+  },
+  get languageLabel(): string {
+    const l = findLanguage(this.hlLanguage);
+    if (!l) return "";
+    return this.hlDetected ? `${l.label} (detected)` : l.label;
+  },
+  toggleColors() {
+    this.colors = !this.colors;
+  },
+  togglePreview() {
+    this.preview = !this.preview;
+    if (this.preview) void this.renderPreview();
   },
   get linesLabel(): string {
     return `${this.lineCount} ${this.lineCount === 1 ? "line" : "lines"}`;
@@ -233,7 +366,7 @@ export default () => {
     const url = URL.createObjectURL(new Blob([this.text], { type: "text/plain;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `paste-${doc?.id ?? "text"}.txt`;
+    a.download = downloadName(this.title, doc?.id ?? "");
     document.body.append(a);
     a.click();
     a.remove();
@@ -241,7 +374,7 @@ export default () => {
   },
   clone() {
     try {
-      sessionStorage.setItem(CLONE_KEY, this.text);
+      sessionStorage.setItem(CLONE_KEY, JSON.stringify({ text: this.text, title: this.title, language: this.language }));
     } catch {}
     location.href = "/";
   },

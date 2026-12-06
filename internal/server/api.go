@@ -69,11 +69,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 
 type createRequest struct {
 	// Client-encrypted mode.
+	Version    *int    `json:"version"`
 	Ciphertext *string `json:"ciphertext"`
 	IV         string  `json:"iv"`
 	Salt       string  `json:"salt"`
 	// Plaintext mode.
-	Text *string `json:"text"`
+	Text     *string `json:"text"`
+	Title    string  `json:"title"`
+	Language string  `json:"language"`
 	// Bool in encrypted mode, string in plaintext mode.
 	Password         json.RawMessage `json:"password"`
 	BurnAfterReading bool            `json:"burn_after_reading"`
@@ -144,8 +147,8 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "invalid_request", "send either text or ciphertext, not both")
 		return
 	case req.Text != nil:
-		if req.IV != "" || req.Salt != "" {
-			badRequest(w, "invalid_request", "iv and salt are not allowed with text")
+		if req.IV != "" || req.Salt != "" || req.Version != nil {
+			badRequest(w, "invalid_request", "version, iv and salt are not allowed with text")
 			return
 		}
 		var password string
@@ -157,11 +160,25 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		created, err = s.createPlain(r.Context(), paste.PlainInput{
 			Text:             *req.Text,
+			Title:            req.Title,
+			Language:         req.Language,
 			Password:         password,
 			BurnAfterReading: req.BurnAfterReading,
 			ExpiresIn:        req.ExpiresIn,
 		})
 	case req.Ciphertext != nil:
+		if req.Title != "" || req.Language != "" {
+			// Sent in clear, they would reach the server: they belong in the ciphertext (format v2).
+			badRequest(w, "invalid_request", "title and language are not allowed with ciphertext: encrypt them (format v2)")
+			return
+		}
+		version := crypto.Version
+		if req.Version != nil {
+			if version = *req.Version; !crypto.SupportedVersion(version) {
+				badRequest(w, "invalid_version", "version must be 1 or 2")
+				return
+			}
+		}
 		var hasPassword bool
 		if len(req.Password) > 0 && string(req.Password) != "null" {
 			if err := json.Unmarshal(req.Password, &hasPassword); err != nil {
@@ -181,6 +198,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		created, err = s.svc.CreateEncrypted(r.Context(), paste.EncryptedInput{
+			Version:          version,
 			Ciphertext:       ct,
 			IV:               iv,
 			Salt:             salt,

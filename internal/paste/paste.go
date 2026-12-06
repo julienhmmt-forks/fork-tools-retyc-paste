@@ -120,6 +120,7 @@ func (s *Service) Store() store.Store { return s.store }
 
 // EncryptedInput is a client-encrypted paste.
 type EncryptedInput struct {
+	Version          int // crypto format, 0 = crypto.Version
 	Ciphertext       []byte
 	IV               []byte
 	Salt             []byte
@@ -131,6 +132,8 @@ type EncryptedInput struct {
 // PlainInput is a plaintext paste to encrypt server-side.
 type PlainInput struct {
 	Text             string
+	Title            string // optional, encrypted with the text (format v2)
+	Language         string // optional, encrypted with the text (format v2)
 	Password         string
 	BurnAfterReading bool
 	ExpiresIn        string
@@ -167,7 +170,12 @@ func (s *Service) allowedExpirations() []string {
 
 // CreateEncrypted stores a client-encrypted paste.
 func (s *Service) CreateEncrypted(ctx context.Context, in EncryptedInput) (*Created, error) {
+	if in.Version == 0 {
+		in.Version = crypto.Version
+	}
 	switch {
+	case !crypto.SupportedVersion(in.Version):
+		return nil, newError(http.StatusBadRequest, "invalid_version", "version must be %d or %d", crypto.Version, crypto.Version2)
 	case len(in.IV) != crypto.IVSize:
 		return nil, newError(http.StatusBadRequest, "invalid_iv", "iv must be %d bytes", crypto.IVSize)
 	case len(in.Salt) != crypto.SaltSize:
@@ -199,6 +207,14 @@ func (s *Service) CreatePlain(ctx context.Context, in PlainInput) (*Created, err
 	if in.Text == "" {
 		return nil, newError(http.StatusBadRequest, "invalid_text", "text must not be empty")
 	}
+	if in.Title != "" && !crypto.ValidTitle(in.Title) {
+		return nil, newError(http.StatusBadRequest, "invalid_title",
+			"title must be at most %d bytes of UTF-8 without control characters", crypto.MaxTitleBytes)
+	}
+	if in.Language != "" && !crypto.ValidLanguage(in.Language) {
+		return nil, newError(http.StatusBadRequest, "invalid_language",
+			"language must match ^[a-z0-9][a-z0-9+#._-]{0,31}$, e.g. go, python, diff")
+	}
 	// Validate expiry before paying for PBKDF2.
 	if _, ok := s.cfg.Lookup(in.ExpiresIn); !ok {
 		_, err := s.expiry(in.ExpiresIn, s.now())
@@ -208,11 +224,13 @@ func (s *Service) CreatePlain(ctx context.Context, in PlainInput) (*Created, err
 	if err != nil {
 		return nil, fmt.Errorf("paste: %w", err)
 	}
-	sealed, err := crypto.Encrypt(key, in.Text, in.Password, in.BurnAfterReading)
+	sealed, err := crypto.EncryptContent(key, crypto.Content{Text: in.Text, Title: in.Title, Language: in.Language},
+		in.Password, in.BurnAfterReading)
 	if err != nil {
 		return nil, fmt.Errorf("paste: encrypt: %w", err)
 	}
 	return s.save(ctx, EncryptedInput{
+		Version:          sealed.Flags.Version,
 		Ciphertext:       sealed.Ciphertext,
 		IV:               sealed.IV,
 		Salt:             sealed.Salt,
@@ -233,7 +251,7 @@ func (s *Service) save(ctx context.Context, in EncryptedInput, key []byte) (*Cre
 		return nil, fmt.Errorf("paste: %w", err)
 	}
 	p := &store.Paste{
-		Version:         crypto.Version,
+		Version:         in.Version,
 		Ciphertext:      in.Ciphertext,
 		IV:              in.IV,
 		Salt:            in.Salt,
@@ -374,42 +392,46 @@ func (s *Service) Delete(ctx context.Context, id, token string) error {
 }
 
 // Decrypt decrypts a stored paste with its key and optional password. The
-// decompressed text is capped at max_size, the same limit as creation: a
+// decompressed text is capped at max_size (plus the v2 header), the same limit as creation: a
 // small, highly compressible paste (decompression bomb) is rejected with
 // too_large after reading at most max_size+1 bytes, so the memory used per
 // call is bounded by max_size whatever the stored ciphertext holds.
-func (s *Service) Decrypt(p *store.Paste, key []byte, password string) (string, error) {
-	text, err := s.decrypt(p, key, password)
+func (s *Service) Decrypt(p *store.Paste, key []byte, password string) (crypto.Content, error) {
+	c, err := s.decrypt(p, key, password)
 	var pe *Error
 	if errors.As(err, &pe) {
 		s.metrics.DecryptFailed(pe.Code)
 	}
-	return text, err
+	return c, err
 }
 
-func (s *Service) decrypt(p *store.Paste, key []byte, password string) (string, error) {
+func (s *Service) decrypt(p *store.Paste, key []byte, password string) (crypto.Content, error) {
 	if p.Password && password == "" {
-		return "", newError(http.StatusBadRequest, "password_required", "this paste is protected by a password")
+		return crypto.Content{}, newError(http.StatusBadRequest, "password_required", "this paste is protected by a password")
 	}
-	text, err := crypto.Decrypt(key, &crypto.Sealed{
+	limit := s.cfg.MaxSize
+	if p.Version == crypto.Version2 {
+		limit += crypto.MaxHeaderBytes + 1
+	}
+	c, err := crypto.DecryptContent(key, &crypto.Sealed{
 		Ciphertext: p.Ciphertext,
 		IV:         p.IV,
 		Salt:       p.Salt,
-		Flags:      crypto.Flags{BurnAfterReading: p.BurnAfterRead, Password: p.Password},
-	}, password, s.cfg.MaxSize)
+		Flags:      crypto.Flags{BurnAfterReading: p.BurnAfterRead, Password: p.Password, Version: p.Version},
+	}, password, limit)
 	switch {
 	case err == nil:
-		return text, nil
+		return c, nil
 	case errors.Is(err, crypto.ErrDecrypt):
-		return "", newError(http.StatusBadRequest, "decryption_failed", "decryption failed: wrong key or password")
+		return crypto.Content{}, newError(http.StatusBadRequest, "decryption_failed", "decryption failed: wrong key or password")
 	case errors.Is(err, crypto.ErrTooLarge):
-		return "", newError(http.StatusRequestEntityTooLarge, "too_large",
+		return crypto.Content{}, newError(http.StatusRequestEntityTooLarge, "too_large",
 			"the decrypted paste exceeds the maximum size of %d bytes", s.cfg.MaxSize)
 	default:
 		// Authenticated but not valid DEFLATE (or bad stored IV/salt): the
 		// paste was written by a broken client, the key is right.
 		s.log.Debug("stored paste is corrupt", "id", p.ID, "err", err)
-		return "", newError(http.StatusBadRequest, "corrupt_paste", "the paste is corrupt and cannot be decrypted")
+		return crypto.Content{}, newError(http.StatusBadRequest, "corrupt_paste", "the paste is corrupt and cannot be decrypted")
 	}
 }
 

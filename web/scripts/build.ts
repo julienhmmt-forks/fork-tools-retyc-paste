@@ -26,11 +26,18 @@ async function cleanDist() {
   await mkdir(tmp, { recursive: true });
 }
 
-async function bundle(entry: string, name: string): Promise<string> {
+/**
+ * Bundles an entry point. With `split`, dynamic imports (highlight.js grammars, marked)
+ * become chunks loaded on demand, written to dist/assets under content-hashed names that the
+ * entry imports relatively.
+ */
+async function bundle(entry: string, name: string, split = false): Promise<string> {
+  const outdir = join(tmp, "js", name);
   const out = await Bun.build({
     entrypoints: [join(src, "ts", entry)],
-    outdir: join(tmp, "js"),
-    naming: `${name}.js`,
+    outdir,
+    naming: { entry: `${name}.js`, chunk: "chunk-[hash].[ext]" },
+    splitting: split,
     minify: true,
     target: "browser",
     format: "esm",
@@ -58,7 +65,13 @@ async function bundle(entry: string, name: string): Promise<string> {
     for (const l of out.logs) console.error(l);
     throw new Error("JS build failed");
   }
-  return emit(name, "js", await Bun.file(join(tmp, "js", `${name}.js`)).text());
+  for (const o of out.outputs) {
+    if (o.kind !== "chunk") continue;
+    const file = o.path.slice(outdir.length + 1);
+    if (!/^chunk-[a-z0-9]+\.js$/.test(file)) throw new Error(`unexpected chunk name ${file}`);
+    await Bun.write(join(dist, "assets", file), await Bun.file(o.path).text());
+  }
+  return emit(name, "js", await Bun.file(join(outdir, `${name}.js`)).text());
 }
 
 async function css(): Promise<{ url: string; fonts: Record<string, string> }> {
@@ -235,7 +248,7 @@ for (const p of pages) {
   if (p.description.length > 155) throw new Error(`${p.out}: description is ${p.description.length} chars (max 155)`);
 }
 
-async function renderPages(urls: { css: string; app: string; theme: string; fonts: Record<string, string> }) {
+async function renderPages(urls: { css: string; app: string; theme: string; mdWorker: string; fonts: Record<string, string> }) {
   const read = (p: string) => Bun.file(join(src, p)).text();
   const layout = await read("layout.html");
   const partials: Record<string, string> = {
@@ -267,6 +280,7 @@ async function renderPages(urls: { css: string; app: string; theme: string; font
       .replace("{{asset:app.css}}", urls.css)
       .replace("{{asset:app.js}}", urls.app)
       .replace("{{asset:theme.js}}", urls.theme)
+      .replace("{{asset:md-worker.js}}", urls.mdWorker)
       .replace("{{font:400}}", urls.fonts["400"]!);
     const left = html.match(/\{\{[^}]*\}\}/);
     if (left) throw new Error(`${p.out}: unresolved ${left[0]}`);
@@ -308,13 +322,21 @@ async function precompress() {
 
 const t0 = performance.now();
 await cleanDist();
-const [app, theme, style] = await Promise.all([bundle("main.ts", "app"), bundle("theme.ts", "theme"), css()]);
-await renderPages({ css: style.url, app, theme, fonts: style.fonts });
+const [app, theme, mdWorker, style] = await Promise.all([
+  bundle("main.ts", "app", true),
+  bundle("theme.ts", "theme"),
+  bundle("md-worker.ts", "md-worker"),
+  css(),
+]);
+await renderPages({ css: style.url, app, theme, mdWorker, fonts: style.fonts });
 await cp(join(src, "static"), dist, { recursive: true });
 await sitemap();
 const n = await precompress();
 
 const gz = (u: string) => Bun.gzipSync(new Uint8Array(require("node:fs").readFileSync(join(dist, u)))).length;
 log(`built in ${Math.round(performance.now() - t0)} ms, ${n} files precompressed`);
-for (const [label, u] of [["js", app], ["theme", theme], ["css", style.url]] as const)
+for (const [label, u] of [["js", app], ["theme", theme], ["md", mdWorker], ["css", style.url]] as const)
   log(`  ${label.padEnd(6)} ${u.padEnd(34)} ${(gz(u) / 1024).toFixed(1)} KB gz`);
+const chunks = (await readdir(join(dist, "assets"))).filter((f) => /^chunk-[a-z0-9]+\.js$/.test(f));
+const chunkGz = chunks.reduce((n, f) => n + gz(`assets/${f}`), 0);
+log(`  chunks ${String(chunks.length).padEnd(34)} ${(chunkGz / 1024).toFixed(1)} KB gz (loaded on demand)`);

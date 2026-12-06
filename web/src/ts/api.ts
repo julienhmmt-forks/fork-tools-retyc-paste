@@ -8,6 +8,8 @@ export interface Config {
 }
 
 export interface CreateBody {
+  /** Crypto format; omitted for v1 (older servers refuse the field). */
+  version?: number;
   ciphertext: string;
   iv: string;
   salt: string;

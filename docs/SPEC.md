@@ -35,8 +35,35 @@ decryption fail. Clients must rebuild the AAD from the flags returned by the ser
 Browser: `CompressionStream("deflate-raw")`, `crypto.subtle` (PBKDF2, HKDF, AES-GCM).
 Go: `compress/flate`, `golang.org/x/crypto/{pbkdf2,hkdf}` or stdlib equivalents, `crypto/aes` + `crypto/cipher`.
 
+### Format v2: title and language
+
+Version 2 is version 1 with an encrypted metadata header in front of the text, so the server
+never learns a paste's title or language. Only these items change:
+
+| Item | Value |
+|---|---|
+| AAD | ASCII `retyc-paste:v2:<b>:<p>` |
+| Plaintext | raw DEFLATE of `UTF8(header) ‖ 0x0A ‖ UTF8(text)` |
+
+`header` is a JSON object on one line (at most 4096 bytes, without the newline) with these
+optional string members, at least one present:
+- `title`: a title or file name, e.g. `main.go`. 1 to 256 bytes of UTF-8, no control
+  character (U+0000–U+001F, U+007F–U+009F) nor bidirectional control (U+061C, U+200E,
+  U+200F, U+202A–U+202E, U+2066–U+2069), which could make `report<U+202E>txt.exe` read as a `.txt`.
+- `language`: the syntax of the text, `^[a-z0-9][a-z0-9+#._-]{0,31}$`, e.g. `go`, `python`,
+  `diff`, `markdown`; `plaintext` asks for no highlighting. Readers that do not know a language
+  show the text as is.
+
+Writers produce v1 when there is neither title nor language, so v1-only readers keep reading
+those pastes, and v2 otherwise; they reject invalid values. Readers split the plaintext at the
+first `0x0A`; a header that is not a JSON object, or longer than 4096 bytes, makes the paste
+corrupt. Members that are not strings or that fail the rules above are ignored, and so are
+unknown members. The decompression cap applies to the whole plaintext. The version comes from
+the server's `version` field and is bound by the AAD: a server that changes it makes
+decryption fail.
+
 Test vectors: `internal/crypto/testdata/vectors.json` (fixed K/salt/iv, with and without
-password, burn on/off). Every implementation must decrypt all of them. Compression output is
+password, burn on/off, v1 and v2). Every implementation must decrypt all of them. Compression output is
 not byte-stable across implementations, so vectors are checked by **decrypting**, and each
 implementation also round-trips its own encryption.
 
@@ -71,13 +98,18 @@ header, pass. This matters because a `text/plain` POST is a CORS "simple request
 ### `POST /api/v1/pastes`
 Client-encrypted body:
 ```json
-{"ciphertext":"<b64u>","iv":"<b64u>","salt":"<b64u>","password":false,
+{"version":1,"ciphertext":"<b64u>","iv":"<b64u>","salt":"<b64u>","password":false,
  "burn_after_reading":false,"expires_in":"1d"}
 ```
+`version` is the crypto format of the ciphertext (§2), `1` or `2`; omitted = `1`. Another value
+gets 400 `invalid_version`. The server stores it and returns it on reads.
 Plaintext body (server-side encryption, only if enabled; detected by the `text` field):
 ```json
-{"text":"hello","password":"optional","burn_after_reading":false,"expires_in":"1d"}
+{"text":"hello","password":"optional","burn_after_reading":false,"expires_in":"1d",
+ "title":"optional.go","language":"go"}
 ```
+`title` and `language` are optional and follow the rules of §2 (400 `invalid_title`,
+`invalid_language`); with either one the server encrypts in format v2.
 `expires_in` must be one of the configured expirations (or `"never"` if allowed); omitted =
 default. `max_size` applies to the decoded ciphertext (encrypted mode) or to the UTF-8 text
 (plaintext mode). 201 response:
@@ -103,6 +135,8 @@ the body is never form-decoded. The body is the text itself: valid UTF-8 (else 4
 - query `burn`: `1`/`true` (or `0`/`false`);
 - header `X-Paste-Password`: optional password. A `password` query parameter is refused (400):
   query strings end up in proxy logs. Unknown query parameters are refused (400).
+- headers `X-Paste-Title` (UTF-8) and `X-Paste-Language`: optional title and language, as in
+  the JSON body. Headers, not query parameters, for the same reason.
 
 If `Accept` ranks `application/json` above `text/plain`, the 201 response is the JSON above.
 Otherwise (ties included, e.g. curl's `*/*`) it is `text/plain; charset=utf-8` whose body is
@@ -115,7 +149,7 @@ curl --data-binary @notes.txt 'https://paste.retyc.com/api/v1/pastes?expires=1h&
 
 ### `GET /api/v1/pastes/{id}`
 ```json
-{"id":"...","version":1,"ciphertext":"<b64u>","iv":"<b64u>","salt":"<b64u>","password":false,
+{"id":"...","version":2,"ciphertext":"<b64u>","iv":"<b64u>","salt":"<b64u>","password":false,
  "burn_after_reading":false,"created_at":"...","expires_at":"..."}
 ```
 404 `not_found` if missing or expired (expired pastes are deleted lazily). If
@@ -271,6 +305,8 @@ type Store interface {
   browser, so it is zero-knowledge in both modes. It never takes a password, only
   `require_password`. `expires_in` must be an allowed value (`never` only when allowed), else
   a tool error lists them; the local server reads them from `GET /api/v1/config`.
+- `create_paste` also takes optional `title` and `language` (§2); `get_paste` returns them in
+  its structured output (`title`, `language`, omitted when absent), the text stays the text content.
 - Local: `retyc-paste mcp --server https://paste.retyc.com` (stdio). Same tools, but crypto
   runs locally: zero-knowledge. Uses `pkg/client`.
 - SDK: `github.com/modelcontextprotocol/go-sdk`.
@@ -302,8 +338,8 @@ the decrypted text: only point it at an origin you trust.
 
 ## 9. Binary
 
-`retyc-paste` subcommands: `serve`, `purge`, `mcp`, `create` (read stdin, print URL),
-`get <url>`, `version`. Stdlib only for CLI parsing (`flag`), `log/slog` for logs.
+`retyc-paste` subcommands: `serve`, `purge`, `mcp`, `create` (read stdin, print URL;
+`--title`, `--language`), `get <url>`, `version`. Stdlib only for CLI parsing (`flag`), `log/slog` for logs.
 
 ## 10. Frontend
 
@@ -322,10 +358,28 @@ Any other `password` value is ignored with a warning and removed from the histor
 Invalid values and unknown parameters are ignored silently: the form keeps its defaults. The
 user can still change every option; "New paste" restores the preset burn setting.
 
+Syntax highlighting: the creation form has an optional title (file name) and a language
+picker ("Auto" stores no language). The viewer picks the language from the paste, else from
+the title's extension, else by automatic detection on a sample of the text (only accepted
+above a relevance threshold). highlight.js runs in the page, its grammars loaded on demand
+(separate chunks), and its token tree is turned into DOM nodes (`textContent` only, never
+HTML). A "Highlight" toggle shows the plain text with the same line numbers. Texts over 512 KiB
+are not highlighted. `diff` colours added and removed lines. The title becomes the page
+heading and the download file name (sanitized). `.txt` is appended unless the title ends with
+the extension of an offered language, other than `.html`, `.htm`, `.xhtml`, `.svg` and `.js`
+which run when opened: `main.go` stays, `run.bat` downloads as `run.bat.txt`.
+Markdown (`language` `markdown`, or a `.md` title) gets a "Preview" view built from marked's
+lexer tokens into an allowlist of elements: raw HTML is shown as text, links keep only
+`http`, `https` and `mailto` URLs (opened with `rel="noopener noreferrer nofollow"`), images
+become links (the CSP blocks remote images anyway). The lexer runs in a Web Worker (a
+separate same-origin script): it is stopped after 3 seconds, since some crafted inputs take
+marked much longer, and the source is shown instead. Texts over 512 KiB get no preview.
+
 WebMCP ([W3C WebML CG draft](https://webmachinelearning.github.io/webmcp/)): when
 `document.modelContext` exists, every page registers `create_paste` (`text`, `expires_in`,
-`burn_after_reading`, `password`; encrypts in the page with format v1 and returns `url`,
+`burn_after_reading`, `password`, `title`, `language`; encrypts in the page with format v1
+or v2 and returns `url`,
 `expires_at`, `delete_token`, `zero_knowledge: true`) and, on `/p/{id}#key`,
-`read_current_paste` (`password`; returns the decrypted text, capped at 256 KiB). The tools
+`read_current_paste` (`password`; returns the decrypted text, `title` and `language`, capped at 256 KiB). The tools
 never consume a burn-after-reading paste: the user must click Reveal. Errors are returned in
 the result (`error` / `status`), not as rejections. Tools are unregistered on `pagehide`.

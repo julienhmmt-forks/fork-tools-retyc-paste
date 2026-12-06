@@ -80,8 +80,8 @@ func TestDecryptBomb(t *testing.T) {
 
 	// Exactly max_size still decrypts.
 	p, key = sealedPaste(t, strings.Repeat("A", int(cfg.MaxSize)))
-	if text, err := svc.Decrypt(p, key, ""); err != nil || int64(len(text)) != cfg.MaxSize {
-		t.Fatalf("Decrypt(max_size) = %d bytes, %v", len(text), err)
+	if c, err := svc.Decrypt(p, key, ""); err != nil || int64(len(c.Text)) != cfg.MaxSize {
+		t.Fatalf("Decrypt(max_size) = %d bytes, %v", len(c.Text), err)
 	}
 }
 
