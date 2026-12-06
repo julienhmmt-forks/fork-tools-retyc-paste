@@ -1,5 +1,6 @@
 import { deletePaste, getConfig } from "./api";
 import { DEFAULT_CONFIG, expirationChoices, publish, type Published } from "./publish";
+import { parsePresets } from "./pure";
 import { copyText, errorMessage, fmtBytes, hasCrypto, MSG_NO_CRYPTO } from "./util";
 
 export const CLONE_KEY = "retyc-paste:clone";
@@ -21,6 +22,8 @@ export default () => ({
   password: "",
   showPw: false,
   burn: false,
+  burnPreset: false,
+  pwRequired: false,
   expiration: "1d",
   expirations: [] as { value: string; label: string }[],
   maxSize: DEFAULT_CONFIG.max_size,
@@ -61,7 +64,23 @@ export default () => ({
     const { list, def } = expirationChoices(cfg);
     this.expirations = list.map((value) => ({ value, label: EXPIRATION_LABELS[value] ?? value }));
     this.expiration = def;
+    this.applyPresets(list);
     document.getElementById("editor")?.focus();
+  },
+
+  /** Options preset by the link (`?expires=1h&burn=1&password=1`); invalid values are ignored. */
+  applyPresets(allowed: string[]) {
+    const p = parsePresets(location.search, allowed);
+    if (p.expires) this.expiration = p.expires;
+    this.burnPreset = this.burn = p.burn ?? false;
+    this.pwRequired = p.password ?? false;
+    if (p.passwordIgnored) {
+      this.warn = "The password in this link was ignored: never put a password in a URL.";
+      // At least drop it from this history entry.
+      const url = new URL(location.href);
+      url.searchParams.delete("password");
+      history.replaceState(history.state, "", url);
+    }
   },
 
   count(v: string) {
@@ -129,6 +148,15 @@ export default () => ({
   selectAll(e: Event) {
     (e.target as HTMLInputElement).select();
   },
+  get pwLabel(): string {
+    return this.pwRequired ? "Password (required)" : "Password (optional)";
+  },
+  get pwPlaceholder(): string {
+    return this.pwRequired ? "Required by this link" : "Extra protection";
+  },
+  get pwRequiredLabel(): string {
+    return String(this.pwRequired);
+  },
   get pwPressed(): string {
     return String(this.showPw);
   },
@@ -140,6 +168,11 @@ export default () => ({
     if (this.result || this.busy) return;
     if (!this.text.trim()) {
       this.error = "Write something first.";
+      return;
+    }
+    if (this.pwRequired && !this.password) {
+      this.error = "This link asks for a password: set one first.";
+      document.getElementById("pw")?.focus();
       return;
     }
     this.busy = true;
@@ -188,7 +221,7 @@ export default () => ({
     this.result = null;
     this.error = "";
     this.count("");
-    this.burn = false;
+    this.burn = this.burnPreset;
     setTimeout(() => document.getElementById("editor")?.focus(), 0);
   },
   get resultUrl(): string {

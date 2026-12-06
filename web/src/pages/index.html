@@ -36,10 +36,10 @@
             </select>
           </div>
           <div>
-            <label for="pw" class="label">{{i key-round size-3.5 }} <span>Password (optional)</span></label>
+            <label for="pw" class="label">{{i key-round size-3.5 }} <span x-text="pwLabel">Password (optional)</span></label>
             <div class="relative">
               <input id="pw" class="field pr-10" :type="pwType" x-model="password" autocomplete="new-password" spellcheck="false"
-                placeholder="Extra protection">
+                placeholder="Extra protection" :placeholder="pwPlaceholder" :aria-required="pwRequiredLabel">
               <button type="button" class="absolute inset-y-0 right-0 flex items-center px-3 text-dimmed hover:text-default focus-visible:text-primary focus-visible:outline-none" @click="togglePw" aria-label="Show password" :aria-pressed="pwPressed">
                 <span x-show="!showPw">{{i eye size-4 }}</span><span x-show="showPw" x-cloak>{{i eye-off size-4 }}</span>
               </button>
