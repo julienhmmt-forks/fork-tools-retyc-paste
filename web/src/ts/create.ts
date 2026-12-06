@@ -1,9 +1,10 @@
 import { deletePaste, getConfig } from "./api";
 import { MSG_BAD_TITLE, validTitle } from "./crypto";
-import { languageFromTitle, LANGUAGES, PLAINTEXT } from "./languages";
+import { findLanguage, languageFromTitle, LANGUAGES, PLAINTEXT } from "./languages";
 import { DEFAULT_CONFIG, expirationChoices, publish, tooLargeMessage, type Published } from "./publish";
-import { parsePresets } from "./pure";
+import { gutterText, parsePresets } from "./pure";
 import { openQRDialog } from "./qr";
+import { canPreviewMarkdown, highlightInto, renderMarkdownInto } from "./render";
 import { copyText, errorMessage, fmtBytes, hasCrypto, MSG_NO_CRYPTO } from "./util";
 
 export const CLONE_KEY = "retyc-paste:clone";
@@ -17,6 +18,11 @@ const EXPIRATION_LABELS: Record<string, string> = {
   "1mo": "1 month",
   never: "Never",
 };
+
+const MSG_PREVIEW_FAILED = "This Markdown could not be previewed in time: showing its source.";
+
+/** Bumped on each preview: a rendering that finishes after a newer one (or after Edit) is dropped. */
+let previewRun = 0;
 
 const countLines = (s: string) => (s ? s.split("\n").length : 1);
 
@@ -61,6 +67,15 @@ export default () => ({
   copied: false,
   tokenCopied: false,
   deleted: false,
+  /** The editor shows the paste as readers will see it (read only) instead of the textarea. */
+  previewing: false,
+  /** Markdown shown rendered in the preview. */
+  previewMd: false,
+  /** Language the preview is highlighted with, "" while plain. */
+  previewLang: "",
+  previewDetected: false,
+  previewWrap: false,
+  previewNote: "",
 
   async init() {
     // Plaintext handed over by "new paste from this" must not outlive this page.
@@ -134,6 +149,97 @@ export default () => ({
       ta.setRangeText("\t", ta.selectionStart, ta.selectionEnd, "end");
       ta.dispatchEvent(new Event("input", { bubbles: true }));
     }
+  },
+
+  togglePreview() {
+    if (this.previewing) {
+      this.closePreview();
+      setTimeout(() => document.getElementById("editor")?.focus(), 0);
+      return;
+    }
+    if (!this.text.trim()) return;
+    this.previewing = true;
+    void this.renderPreview();
+  },
+  closePreview() {
+    previewRun++;
+    this.previewing = false;
+  },
+  /** Title or language changed: the preview follows. */
+  refreshPreview() {
+    if (this.previewing) void this.renderPreview();
+  },
+  /** Renders the text like the viewer does (view.ts): same language choice, same safe DOM. */
+  async renderPreview() {
+    const run = ++previewRun;
+    const current = () => run === previewRun && this.previewing;
+    const text = this.text;
+    const lang = this.language || languageFromTitle(this.title.trim())?.id;
+    const content = document.getElementById("preview-content");
+    const gutter = document.getElementById("preview-gutter");
+    const hl = document.getElementById("preview-hl");
+    const md = document.getElementById("preview-md");
+    if (!content || !gutter || !hl || !md) return;
+    // Long lines wrap on phones, as in the viewer.
+    this.previewWrap = matchMedia("(max-width: 639px)").matches;
+    this.previewLang = "";
+    this.previewDetected = false;
+    this.previewNote = "";
+    this.previewMd = canPreviewMarkdown(text, lang);
+    content.textContent = text;
+    gutter.textContent = gutterText(countLines(text));
+    hl.replaceChildren();
+    md.replaceChildren();
+    const colored = highlightInto(hl, text, lang, current);
+    if (this.previewMd) {
+      try {
+        await renderMarkdownInto(md, text, current);
+      } catch {
+        if (current()) {
+          this.previewMd = false;
+          this.previewNote = MSG_PREVIEW_FAILED;
+        }
+      }
+    }
+    const r = await colored;
+    if (r && current()) {
+      this.previewLang = r.language;
+      this.previewDetected = r.detected;
+    }
+  },
+  get editing(): boolean {
+    return !this.previewing;
+  },
+  get previewLabel(): string {
+    return this.previewing ? "Edit" : "Preview";
+  },
+  get previewDisabled(): boolean {
+    return !this.previewing && this.text.trim() === "";
+  },
+  get showPreviewCode(): boolean {
+    return !this.previewMd;
+  },
+  get previewMarkdown(): boolean {
+    return this.previewMd;
+  },
+  get previewColored(): boolean {
+    return this.previewLang !== "";
+  },
+  get previewPlain(): boolean {
+    return this.previewLang === "";
+  },
+  get previewCodeClass(): string {
+    return this.previewWrap ? "code wrap" : "code";
+  },
+  get hasPreviewNote(): boolean {
+    return this.previewing && this.previewNote !== "";
+  },
+  get editorHint(): string {
+    if (!this.previewing) return "Tab inserts a tab · Shift+Tab leaves the editor";
+    if (this.previewMd) return "Preview · Markdown";
+    const l = findLanguage(this.previewLang);
+    if (!l) return "Preview · Plain text";
+    return `Preview · ${l.label}${this.previewDetected ? " (detected)" : ""}`;
   },
 
   get stats(): string {
@@ -223,7 +329,8 @@ export default () => ({
     }
     if (this.over) {
       // The size alert is already shown under the editor.
-      document.getElementById("editor")?.focus();
+      this.closePreview();
+      setTimeout(() => document.getElementById("editor")?.focus(), 0);
       return;
     }
     if (this.titleInvalid) {
@@ -247,6 +354,7 @@ export default () => ({
         title: this.title.trim(),
         language: this.language,
       });
+      this.closePreview();
       this.text = "";
       this.title = "";
       this.language = "";

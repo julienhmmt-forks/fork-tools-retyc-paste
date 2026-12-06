@@ -377,6 +377,11 @@ lexer tokens into an allowlist of elements: raw HTML is shown as text, links kee
 become links (the CSP blocks remote images anyway). The lexer runs in a Web Worker (a
 separate same-origin script): it is stopped after 3 seconds, since some crafted inputs take
 marked much longer, and the source is shown instead. Texts over 512 KiB get no preview.
+The creation form has a "Preview" toggle (from the `sm` breakpoint up: phones keep the plain
+editor) that shows the text, before it is encrypted, as the
+viewer will: same language choice (picked language, else the title's, else detection), same
+highlighting and Markdown rendering. It stays in the browser, is read only ("Edit" returns to
+the editor) and follows title and language changes; the paste can be created from it.
 
 WebMCP ([W3C WebML CG draft](https://webmachinelearning.github.io/webmcp/)): when
 `document.modelContext` exists, every page registers `create_paste` (`text`, `expires_in`,

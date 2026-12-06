@@ -1,38 +1,15 @@
 import { ApiError, getConfig, getMeta, getPaste, type PasteDoc } from "./api";
 import { b64uDecode, decryptContent, DecryptError, supportedVersion, type Bytes, type Content, type Sealed } from "./crypto";
-import type { Token } from "marked";
 import { CLONE_KEY } from "./create";
-import { downloadName, findLanguage, languageFromTitle, PLAINTEXT } from "./languages";
+import { downloadName, findLanguage, languageFromTitle } from "./languages";
 import { countLines, gutterText, MAX_VIEW_BYTES, plaintextLimit } from "./pure";
 import { openQRDialog } from "./qr";
+import { canPreviewMarkdown, highlightInto, renderMarkdownInto } from "./render";
 import { copyText, errorMessage, fmtRemaining, hasCrypto, MSG_GENERIC, MSG_NO_CRYPTO, MSG_NOT_FOUND } from "./util";
 import { setPasteSource } from "./webmcp";
 
 const MSG_BAD_KEY = "The decryption key in this link is invalid or the paste was altered.";
 const MSG_PREVIEW_FAILED = "This Markdown could not be previewed in time: showing its source.";
-
-/** Markdown larger than this is shown as source only. */
-const MAX_PREVIEW_CHARS = 512 * 1024;
-/** marked is quadratic on some inputs: past this delay its worker is stopped. */
-const PREVIEW_DEADLINE_MS = 3000;
-
-/** marked's tokens for a text, lexed in md-worker.ts; rejects past the deadline. */
-function lexMarkdown(src: string, workerURL: string | undefined): Promise<Token[]> {
-  if (!workerURL) return Promise.reject(new Error("no Markdown worker"));
-  return new Promise((resolve, reject) => {
-    const w = new Worker(workerURL, { type: "module" });
-    const finish = (settle: () => void) => {
-      clearTimeout(timer);
-      w.terminate();
-      settle();
-    };
-    const timer = setTimeout(() => finish(() => reject(new Error("Markdown preview timed out"))), PREVIEW_DEADLINE_MS);
-    w.onmessage = (e: MessageEvent<{ tokens?: Token[] }>) =>
-      finish(() => (Array.isArray(e.data?.tokens) ? resolve(e.data.tokens) : reject(new Error("Markdown lexing failed"))));
-    w.onerror = () => finish(() => reject(new Error("Markdown worker failed")));
-    w.postMessage(src);
-  });
-}
 
 type State = "loading" | "error" | "confirm" | "password" | "ready";
 
@@ -188,7 +165,7 @@ export default () => {
     this.language = c.language ?? "";
     // Paste language, else the one implied by the title, else detection (undefined).
     const lang = this.language || languageFromTitle(this.title)?.id;
-    this.isMarkdown = findLanguage(lang)?.id === "markdown" && text.length <= MAX_PREVIEW_CHARS;
+    this.isMarkdown = canPreviewMarkdown(text, lang);
     this.preview = this.isMarkdown;
     if (this.title) document.title = `${this.title} — retyc-paste`;
     this.password = "";
@@ -215,16 +192,10 @@ export default () => {
   async colorize(lang: string | undefined) {
     const el = document.getElementById("code-hl");
     if (!el) return;
-    try {
-      const { highlight, renderTree } = await import("./highlight");
-      const r = await highlight(this.text, lang);
-      if (!r.tree || !r.language) return;
-      el.replaceChildren(renderTree(r.tree));
-      this.hlLanguage = r.language;
-      this.hlDetected = r.detected;
-    } catch {
-      // Highlighting is cosmetic: on any failure (e.g. a chunk that cannot load) the text stays plain.
-    }
+    const r = await highlightInto(el, this.text, lang);
+    if (!r) return;
+    this.hlLanguage = r.language;
+    this.hlDetected = r.detected;
   },
 
   async renderPreview() {
@@ -234,16 +205,7 @@ export default () => {
     if (!el) return;
     this.previewNote = "";
     try {
-      const [tokens, { renderMarkdown }, { highlight, renderTree }] = await Promise.all([
-        lexMarkdown(this.text, el.dataset.worker),
-        import("./markdown"),
-        import("./highlight"),
-      ]);
-      el.replaceChildren(
-        renderMarkdown(tokens, document, (code, src, lang) => {
-          void highlight(src, findLanguage(lang)?.id ?? PLAINTEXT).then((r) => r.tree && code.replaceChildren(renderTree(r.tree)));
-        }),
-      );
+      await renderMarkdownInto(el, this.text);
     } catch {
       mdRendered = false;
       this.preview = false;
