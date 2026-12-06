@@ -152,6 +152,10 @@ test("create_paste reports invalid input in the result", async () => {
   // Too large once encrypted (random data does not compress).
   const big = Array.from({ length: 6000 }, () => String.fromCharCode(33 + Math.floor(Math.random() * 90))).join("");
   expect(((await t.execute({ text: big })) as Record<string, unknown>).error).toContain("too large");
+  // Over the limit as text, even though it would compress far below it.
+  expect(((await t.execute({ text: "a".repeat(5000) })) as Record<string, unknown>).error).toContain("too large");
+  // Multi-byte characters count in UTF-8 bytes: 2100 × 2 bytes > 4096.
+  expect(((await t.execute({ text: "é".repeat(2100) })) as Record<string, unknown>).error).toContain("too large");
   expect(posted.length).toBe(0);
 });
 

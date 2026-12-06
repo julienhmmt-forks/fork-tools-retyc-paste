@@ -112,7 +112,7 @@ export function createPasteTool(origin: string, cfg = DEFAULT_CONFIG): ModelCont
           type: "string",
           minLength: 1,
           maxLength: cfg.max_size,
-          description: `Text to share. At most ${cfg.max_size} bytes once compressed and encrypted.`,
+          description: `Text to share. At most ${cfg.max_size} bytes (UTF-8).`,
         },
         expires_in: {
           type: "string",

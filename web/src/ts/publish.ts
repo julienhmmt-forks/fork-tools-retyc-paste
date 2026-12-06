@@ -20,6 +20,10 @@ export const DEFAULT_CONFIG: Config = {
   allow_server_encryption: true,
 };
 
+const encoder = new TextEncoder();
+
+export const tooLargeMessage = (maxSize: number) => `This paste is too large: the limit is ${fmtBytes(maxSize)}.`;
+
 /** Selectable expirations ("never" appended when allowed) and the default one. */
 export function expirationChoices(cfg: Config): { list: string[]; def: string } {
   const list = [...cfg.expirations];
@@ -36,9 +40,12 @@ export async function publish(
   text: string,
   opts: { password?: string; burn?: boolean; expiresIn: string; maxSize: number; title?: string; language?: string },
 ): Promise<Published> {
+  // max_size bounds the ciphertext on the server; holding the text to it too keeps the limit
+  // predictable (compression would let some texts through and not others) and readable by every client.
+  if (encoder.encode(text).length > opts.maxSize) throw new Error(tooLargeMessage(opts.maxSize));
   const key = newKey();
   const sealed = await encrypt(key, text, { password: opts.password, burn: opts.burn, title: opts.title, language: opts.language });
-  if (sealed.ciphertext.length > opts.maxSize) throw new Error(`This paste is too large (max ${fmtBytes(opts.maxSize)}).`);
+  if (sealed.ciphertext.length > opts.maxSize) throw new Error(tooLargeMessage(opts.maxSize));
   const res = await createPaste({
     ...(sealed.flags.version === 2 ? { version: 2 } : {}),
     ciphertext: b64uEncode(sealed.ciphertext),

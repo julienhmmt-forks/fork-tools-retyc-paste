@@ -1,7 +1,7 @@
 import { deletePaste, getConfig } from "./api";
 import { MSG_BAD_TITLE, validTitle } from "./crypto";
 import { languageFromTitle, LANGUAGES, PLAINTEXT } from "./languages";
-import { DEFAULT_CONFIG, expirationChoices, publish, type Published } from "./publish";
+import { DEFAULT_CONFIG, expirationChoices, publish, tooLargeMessage, type Published } from "./publish";
 import { parsePresets } from "./pure";
 import { openQRDialog } from "./qr";
 import { copyText, errorMessage, fmtBytes, hasCrypto, MSG_NO_CRYPTO } from "./util";
@@ -142,6 +142,15 @@ export default () => ({
   get over(): boolean {
     return this.bytes > this.maxSize;
   },
+  get statsClass(): string {
+    return this.over ? "font-medium text-error" : "";
+  },
+  get tooLargeMessage(): string {
+    return tooLargeMessage(this.maxSize);
+  },
+  get createDisabled(): boolean {
+    return this.busy || this.over;
+  },
   get meterClass(): string {
     return this.over ? "meter over" : "meter";
   },
@@ -210,6 +219,11 @@ export default () => ({
     if (this.result || this.busy) return;
     if (!this.text.trim()) {
       this.error = "Write something first.";
+      return;
+    }
+    if (this.over) {
+      // The size alert is already shown under the editor.
+      document.getElementById("editor")?.focus();
       return;
     }
     if (this.titleInvalid) {
