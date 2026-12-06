@@ -74,6 +74,20 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCreateTooLarge(t *testing.T) {
+	ts := newServer(t)
+	c := mustClient(t, ts.URL)
+	ctx := context.Background()
+	// Compresses far below max_size, but the text itself is over it.
+	text := strings.Repeat("a", int(config.Default().MaxSize)+1)
+	if _, err := c.Create(ctx, text, client.CreateOptions{}); !errors.Is(err, client.ErrTooLarge) {
+		t.Fatalf("over the limit: %v", err)
+	}
+	if _, err := c.Create(ctx, text[1:], client.CreateOptions{}); err != nil {
+		t.Fatalf("at the limit: %v", err)
+	}
+}
+
 func TestTitleLanguage(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()

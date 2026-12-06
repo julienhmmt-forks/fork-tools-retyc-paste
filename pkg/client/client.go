@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/retyc/retyc-paste/internal/crypto"
@@ -35,6 +36,9 @@ type Client struct {
 	base      *url.URL
 	http      *http.Client
 	userAgent string
+
+	mu      sync.Mutex
+	maxSize int64 // server max_size, 0 until fetched
 }
 
 // Option configures a Client.
@@ -96,6 +100,9 @@ var ErrPasswordRequired = errors.New("password required")
 
 // ErrDecrypt is returned when decryption fails (wrong key or password).
 var ErrDecrypt = errors.New("decryption failed (wrong key or password)")
+
+// ErrTooLarge is returned by Create when the text exceeds the server's max_size.
+var ErrTooLarge = errors.New("paste is too large")
 
 func (c *Client) do(ctx context.Context, method, path string, body any, hdr http.Header, out any) error {
 	var r io.Reader
@@ -217,8 +224,27 @@ type createResponse struct {
 
 var b64 = base64.RawURLEncoding
 
-// Create encrypts text locally and uploads it.
+// serverMaxSize returns the server's max_size, fetched once. It returns 0 when
+// the configuration cannot be read: the server still enforces its limit.
+func (c *Client) serverMaxSize(ctx context.Context) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.maxSize <= 0 {
+		if cfg, err := c.Config(ctx); err == nil {
+			c.maxSize = cfg.MaxSize
+		}
+	}
+	return c.maxSize
+}
+
+// Create encrypts text locally and uploads it. Text over the server's max_size
+// in UTF-8 bytes is refused with ErrTooLarge, like the web UI: the server only
+// bounds the ciphertext, so the limit would otherwise depend on how well the
+// text compresses.
 func (c *Client) Create(ctx context.Context, text string, opts CreateOptions) (*Created, error) {
+	if limit := c.serverMaxSize(ctx); limit > 0 && int64(len(text)) > limit {
+		return nil, fmt.Errorf("%w: %d bytes, the server limit is %d bytes", ErrTooLarge, len(text), limit)
+	}
 	key, err := crypto.NewKey()
 	if err != nil {
 		return nil, fmt.Errorf("client: %w", err)
