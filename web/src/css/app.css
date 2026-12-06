@@ -309,6 +309,16 @@
     @apply me-1 align-middle;
   }
 
+  /* ---------- Preview in the editor, before publishing ---------- */
+  /* The code view or the Markdown preview fills the editor's box and scrolls inside it. */
+  .editor-preview > * {
+    @apply h-full max-h-none w-full min-w-0 overflow-auto rounded-none;
+  }
+  /* The editor's box sets a code font: Markdown reads as in the viewer. */
+  .editor-preview > .md-preview {
+    @apply font-sans text-base leading-normal;
+  }
+
   /* ---------- Prose (about / docs) ---------- */
   .prose {
     @apply text-default;

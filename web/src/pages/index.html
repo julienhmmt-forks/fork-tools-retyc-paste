@@ -13,28 +13,37 @@
       <div class="card card-glow">
         <div class="flex flex-wrap items-center gap-2 rounded-t-xl border-b border-default bg-muted p-2">
           <label for="title" class="sr-only">Title or file name (optional)</label>
-          <input id="title" class="field min-w-0 flex-1 font-mono" x-model="title" maxlength="256" spellcheck="false" autocomplete="off"
+          <input id="title" class="field min-w-0 flex-1 font-mono" x-model="title" @change="refreshPreview" maxlength="256" spellcheck="false" autocomplete="off"
             :aria-invalid="titleInvalidAttr" aria-describedby="title-error" placeholder="Title or file name (optional), e.g. main.go">
           <label for="lang" class="sr-only">Syntax highlighting language</label>
-          <select id="lang" class="field w-36 sm:w-56" x-model="language" title="Syntax highlighting">
+          <select id="lang" class="field w-36 sm:w-56" x-model="language" @change="refreshPreview" title="Syntax highlighting">
             <option value="" x-text="autoLabel">Auto-detect</option>
             <template x-for="l in languages" :key="l.id">
               <option :value="l.id" x-text="l.label"></option>
             </template>
           </select>
+          <button type="button" class="btn btn-md btn-neutral btn-outline hidden sm:inline-flex" @click="togglePreview" :disabled="previewDisabled" title="See the paste as its readers will, before publishing it">
+            <span x-show="editing">{{i eye size-4 }}</span><span x-show="previewing" x-cloak>{{i pencil size-4 }}</span>
+            <span x-text="previewLabel">Preview</span>
+          </button>
           <p id="title-error" x-show="titleInvalid" x-cloak class="w-full px-1 text-sm text-error" role="alert" x-text="titleError"></p>
         </div>
-        <div class="editor">
+        <div class="editor" x-show="editing">
           <div id="gutter" class="editor-gutter" aria-hidden="true" x-text="gutter">1</div>
           <textarea id="editor" class="editor-text" x-model="text" :maxlength="maxSize" @input="onInput" @scroll="onScroll" @keydown.tab="onTab"
             wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
             aria-label="Paste content"
             placeholder="Paste or type your text here. It is encrypted before it leaves your browser."></textarea>
         </div>
+        <div x-show="previewing" x-cloak class="editor editor-preview" role="region" aria-label="Preview of the paste">
+          <div id="preview-code" x-show="showPreviewCode" :class="previewCodeClass" tabindex="0"><div class="code-inner"><pre id="preview-gutter" class="code-gutter" aria-hidden="true"></pre><pre class="code-content"><code id="preview-content" x-show="previewPlain"></code><code id="preview-hl" class="hljs" x-show="previewColored" x-cloak></code></pre></div></div>
+          <div id="preview-md" data-worker="{{asset:md-worker.js}}" x-show="previewMarkdown" x-cloak class="prose md-preview" tabindex="0"></div>
+        </div>
+        <p x-show="hasPreviewNote" x-cloak class="border-t border-default bg-muted px-3 py-2 text-sm text-muted" role="status" x-text="previewNote"></p>
         <div class="editor-bar">
           <span :class="statsClass" x-text="stats">1 line · 0 B / 128 KB</span>
           <span class="hidden items-center gap-3 sm:flex">
-            <span>Tab inserts a tab · Shift+Tab leaves the editor</span>
+            <span x-text="editorHint">Tab inserts a tab · Shift+Tab leaves the editor</span>
             <span :class="meterClass" aria-hidden="true"><span :style="meterStyle"></span></span>
           </span>
         </div>

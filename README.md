@@ -60,6 +60,7 @@ its own domain.
 - QR code of the share link, generated in the browser (the key never leaves it), to hand a paste to a phone.
 - Optional title and language, encrypted with the text: syntax highlighting (detected
   when not given), coloured diffs and a Markdown preview, all rendered in the browser.
+- Preview before publishing: see the paste as its readers will, before it is encrypted and sent.
 - Local filesystem or any S3-compatible storage (AWS, RustFS, Garage, Ceph, Scaleway, OVH...).
 - REST API, CLI (`create`, `get`) and MCP server (hosted or local over stdio).
 - Per-IP rate limiting, strict CSP, single binary with embedded frontend.
