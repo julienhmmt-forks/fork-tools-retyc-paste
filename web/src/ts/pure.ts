@@ -34,3 +34,36 @@ export function gutterText(lines: number): string {
   for (let i = 0; i < lines; i++) parts[i] = i + 1;
   return parts.join("\n");
 }
+
+/** Creation options a link can preset on the home page (`/?expires=1h&burn=1&password=1`). */
+export interface Presets {
+  expires?: string;
+  burn?: boolean;
+  /** The link asks the sender to set a password; never the password itself. */
+  password?: boolean;
+  /** `password` carried something other than a flag: a secret leaked into a URL. */
+  passwordIgnored?: boolean;
+}
+
+const FLAGS = new Map([["1", true], ["true", true], ["0", false], ["false", false]]);
+const flag = (v: string) => FLAGS.get(v.toLowerCase());
+
+/**
+ * Reads presets from a query string. Invalid or unknown values are dropped silently
+ * (the form keeps its defaults); `expires` must be one of the instance's choices.
+ */
+export function parsePresets(search: string, allowed: readonly string[]): Presets {
+  const q = new URLSearchParams(search);
+  const out: Presets = {};
+  const exp = q.get("expires");
+  if (exp !== null && allowed.includes(exp)) out.expires = exp;
+  const burn = flag(q.get("burn") ?? "");
+  if (burn !== undefined) out.burn = burn;
+  const pw = q.get("password");
+  if (pw !== null) {
+    const v = flag(pw);
+    if (v !== undefined) out.password = v;
+    else if (pw !== "") out.passwordIgnored = true;
+  }
+  return out;
+}

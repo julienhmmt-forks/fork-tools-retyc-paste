@@ -6,6 +6,7 @@
       <ul>
         <li><a href="#ai">Use it with your AI</a></li>
         <li><a href="#curl">From the command line, no install</a></li>
+        <li><a href="#presets">Ask someone for a secret</a></li>
         <li><a href="#api">REST API reference</a></li>
         <li><a href="#advanced">Advanced: end-to-end encryption</a></li>
       </ul>
@@ -13,7 +14,7 @@
 
     <section id="ai" aria-labelledby="ai-title">
       <h2 id="ai-title">Use it with your AI</h2>
-      <p>Add this server to your assistant as a remote MCP server (also called a custom connector). Then just ask, for example: <em>“put this log in a paste and give me the link”</em> or <em>“share this script as a link that expires in one hour and can be read only once”</em>. The assistant gets two tools: <code>create_paste</code> returns a share link, <code>get_paste</code> reads one.</p>
+      <p>Add this server to your assistant as a remote MCP server (also called a custom connector). Then just ask, for example: <em>“put this log in a paste and give me the link”</em> or <em>“share this script as a link that expires in one hour and can be read only once”</em>. The assistant gets three tools: <code>create_paste</code> returns a share link, <code>get_paste</code> reads one, and <code>request_secret_link</code> builds a link that <a href="#presets">asks someone else for a secret</a> (<em>“give me a link so Paul can send me the Wi-Fi password, readable once”</em>). That last one never sees the secret: it is encrypted in the sender's browser.</p>
       <p>The connector URL, with no sign-in and no API key:</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/mcp</code></pre></div>
       <p>Pastes are stored encrypted and expire, but with this connector the server sees the text briefly while encrypting it. For text the server must never see, use the <a href="#advanced">end-to-end encrypted options</a>.</p>
@@ -90,6 +91,20 @@
       <p>As with the AI connector, the server encrypts the text for you: convenient, but <strong>not zero-knowledge</strong>. The administrator can disable this mode (<code>allow_server_encryption</code>).</p>
     </section>
 
+    <section id="presets" aria-labelledby="presets-title">
+      <h2 id="presets-title">Ask someone for a secret</h2>
+      <p>Need a colleague to send you an API key or a password? Send them a link to the home page with the options already chosen. They paste the secret, click <strong>Create paste</strong> and send you back the share link. The text is still encrypted in their browser.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/?expires=1h&amp;burn=1</code></pre></div>
+      <ul>
+        <li><code>expires</code>: one of the expirations the instance allows (<code>5m</code>, <code>1h</code>, <code>1d</code>, <code>1w</code>, <code>1mo</code> on paste.retyc.com).</li>
+        <li><code>burn</code>: <code>1</code> or <code>true</code> to turn on burn after reading, <code>0</code> or <code>false</code> to turn it off.</li>
+        <li><code>password</code>: <code>1</code> or <code>true</code> to require a password before the paste can be created. Share that password through another channel.</li>
+      </ul>
+      <p>The link only sets the options: the person can still change them. Invalid values are ignored and the usual defaults apply. <strong>Never put a password in the link itself</strong>: URLs end up in server logs and browser history. <code>?password=1</code> only asks for one, and any other value is ignored.</p>
+      <p>Your AI assistant can build this link for you with the <a href="#ai">MCP connector</a>: its <code>request_secret_link</code> tool takes the same options and checks them against the instance.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/?expires=1d&amp;burn=1&amp;password=1</code></pre></div>
+    </section>
+
     <section id="api" aria-labelledby="api-title">
       <h2 id="api-title">REST API reference</h2>
       <p>The full machine-readable description is the <a href="/api/v1/openapi.json">OpenAPI document</a>. Errors are JSON, like <code>{"error":{"code":"not_found","message":"..."}}</code>, with a matching HTTP status. Rate limiting answers <code>429</code> with a <code>Retry-After</code> header. Browsers on other websites cannot create or delete pastes (<code>403 cross_origin</code>).</p>
@@ -130,7 +145,7 @@
       <p>The web page, the command-line client and the local MCP server encrypt on your machine, so the key in the link never reaches the server: even its operator cannot read your pastes. The price is installing the <code>retyc-paste</code> binary (or implementing the format yourself), which is why the AI connector and <code>curl</code> above let the server encrypt instead.</p>
 
       <h3 id="local-mcp">Local MCP server</h3>
-      <p>Runs on your machine over stdio and exposes the same <code>create_paste</code> and <code>get_paste</code> tools, with the cryptography done locally. Add it to any client that runs local MCP servers:</p>
+      <p>Runs on your machine over stdio and exposes the same <code>create_paste</code>, <code>get_paste</code> and <code>request_secret_link</code> tools, with the cryptography done locally. Add it to any client that runs local MCP servers:</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>{
   "mcpServers": {
     "retyc-paste": {

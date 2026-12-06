@@ -221,7 +221,7 @@ retyc-paste get 'https://paste.retyc.com/p/AbC123xYz789#<key>'
 
 ## MCP
 
-Two modes, same tools (`create_paste`, `get_paste`):
+Two modes, same tools (`create_paste`, `get_paste`, `request_secret_link`):
 
 - Hosted: `https://paste.retyc.com/mcp` (streamable HTTP, no authentication, on by default,
   `RETYC_PASTE_MCP_ENABLED=false` to turn it off). The server encrypts and decrypts, so the key

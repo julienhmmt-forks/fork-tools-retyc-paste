@@ -1389,6 +1389,22 @@ func TestMCPToolMetadata(t *testing.T) {
 	if !strings.HasPrefix(toolText(res), base+"/p/") {
 		t.Fatalf("result must start with the URL: %q", toolText(res))
 	}
+
+	req := tools["request_secret_link"]
+	if a := req.Annotations; req == nil || a == nil || !a.ReadOnlyHint || !a.IdempotentHint {
+		t.Fatalf("request_secret_link: %+v", req)
+	}
+	res, err = cs.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "request_secret_link",
+		Arguments: map[string]any{"expires_in": "1h", "burn_after_reading": true, "require_password": true},
+	})
+	if err != nil || res.IsError || !strings.HasPrefix(toolText(res), base+"/?burn=1&expires=1h&password=1\n") {
+		t.Fatalf("request_secret_link: %v %q", err, toolText(res))
+	}
+	res, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "request_secret_link", Arguments: map[string]any{"expires_in": "never"}})
+	if err != nil || !res.IsError || !strings.Contains(toolText(res), "1mo") {
+		t.Fatalf("never must be refused when not allowed: %v %q", err, toolText(res))
+	}
 }
 
 func TestOriginTrialHeader(t *testing.T) {

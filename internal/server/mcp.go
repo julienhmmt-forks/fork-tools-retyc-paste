@@ -162,6 +162,15 @@ func ParseShareURL(raw string) (id string, key []byte, u *url.URL, err error) {
 	return id, key, u, nil
 }
 
+func (b *hostedBackend) LinkSettings(_ context.Context, req *mcp.CallToolRequest) (out *mcptools.LinkSettings, err error) {
+	defer func(start time.Time) { b.observe("request_secret_link", start, err) }(time.Now())
+	exp := b.s.cfg.ExpirationLabels()
+	if b.s.cfg.AllowNever {
+		exp = append(exp, "never")
+	}
+	return &mcptools.LinkSettings{BaseURL: b.base(req), Expirations: exp}, nil
+}
+
 func (b *hostedBackend) Get(ctx context.Context, req *mcp.CallToolRequest, in mcptools.GetInput) (out *mcptools.GetOutput, err error) {
 	defer func(start time.Time) { b.observe("get_paste", start, err) }(time.Now())
 	// Server-side decryption is the most expensive call (PBKDF2, output up

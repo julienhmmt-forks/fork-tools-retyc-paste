@@ -58,7 +58,7 @@ func TestLocalBackend(t *testing.T) {
 			t.Errorf("tool %s has no description", tool.Name)
 		}
 	}
-	if strings.Join(names, ",") != "create_paste,get_paste" {
+	if strings.Join(names, ",") != "create_paste,get_paste,request_secret_link" {
 		t.Fatalf("tools = %v", names)
 	}
 
@@ -101,5 +101,41 @@ func TestLocalBackend(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "create_paste", Arguments: map[string]any{"text": "x", "expires_in": "42y"}})
 	if err != nil || !res.IsError {
 		t.Fatalf("expected tool error: %v %+v", err, res)
+	}
+
+	// The local server reads the expirations from the server it talks to.
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "request_secret_link", Arguments: map[string]any{"expires_in": "1w", "burn_after_reading": true}})
+	if err != nil || res.IsError {
+		t.Fatalf("request_secret_link: %v %+v", err, res)
+	}
+	var link mcptools.RequestLinkOutput
+	data, _ = json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(data, &link); err != nil || link.URL != ts.URL+"/?burn=1&expires=1w" {
+		t.Fatalf("request_secret_link output: %s", data)
+	}
+}
+
+func TestRequestLink(t *testing.T) {
+	ls := &mcptools.LinkSettings{BaseURL: "https://paste.retyc.com/", Expirations: []string{"1h", "1d"}}
+	for _, tc := range []struct {
+		in   mcptools.RequestLinkInput
+		want string
+	}{
+		{mcptools.RequestLinkInput{}, "https://paste.retyc.com/"},
+		{mcptools.RequestLinkInput{ExpiresIn: "1h"}, "https://paste.retyc.com/?expires=1h"},
+		{mcptools.RequestLinkInput{BurnAfterReading: true, RequirePassword: true}, "https://paste.retyc.com/?burn=1&password=1"},
+	} {
+		out, err := mcptools.RequestLink(ls, tc.in)
+		if err != nil || out.URL != tc.want {
+			t.Errorf("%+v: %v %v, want %s", tc.in, out, err, tc.want)
+		}
+	}
+	for _, exp := range []string{"never", "1H", "1h&password=secret"} {
+		if _, err := mcptools.RequestLink(ls, mcptools.RequestLinkInput{ExpiresIn: exp}); err == nil {
+			t.Errorf("expires_in %q accepted", exp)
+		}
+	}
+	if _, err := mcptools.RequestLink(&mcptools.LinkSettings{}, mcptools.RequestLinkInput{}); err == nil {
+		t.Error("empty base URL accepted")
 	}
 }

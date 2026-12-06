@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildShareUrl, countLines, gutterText, MAX_NUMBERED_LINES, MAX_VIEW_BYTES, plaintextLimit } from "../src/ts/pure";
+import { buildShareUrl, countLines, gutterText, MAX_NUMBERED_LINES, MAX_VIEW_BYTES, parsePresets, plaintextLimit } from "../src/ts/pure";
 
 test("share URL uses the given origin", () => {
   expect(buildShareUrl("https://p.example", "AbC123xYz789", "KEY")).toBe("https://p.example/p/AbC123xYz789#KEY");
@@ -33,4 +33,19 @@ test("gutter is one string, capped", () => {
   expect(countLines(big)).toBe(50_000);
   expect(gutterText(50_000).length).toBeGreaterThan(0);
   expect(performance.now() - t0).toBeLessThan(200);
+});
+
+test("presets keep valid values and drop the rest", () => {
+  const allowed = ["5m", "1h", "1d"];
+  expect(parsePresets("?expires=1h&burn=1&password=true", allowed)).toEqual({ expires: "1h", burn: true, password: true });
+  expect(parsePresets("?burn=FALSE&password=0", allowed)).toEqual({ burn: false, password: false });
+  expect(parsePresets("", allowed)).toEqual({});
+  expect(parsePresets("?expires=never&burn=yes&foo=bar", allowed)).toEqual({});
+  expect(parsePresets("?expires=1H", allowed)).toEqual({});
+  expect(parsePresets("?expires=toString&burn=constructor", allowed)).toEqual({});
+});
+
+test("a password value in the URL is never used", () => {
+  expect(parsePresets("?password=hunter2", [])).toEqual({ passwordIgnored: true });
+  expect(parsePresets("?password=", [])).toEqual({});
 });

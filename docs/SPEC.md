@@ -256,13 +256,21 @@ type Store interface {
 - Hosted: `/mcp` (streamable HTTP, stateless, JSON responses, no authentication), enabled by
   config. Meant to be added as a remote/custom connector by URL (`<PUBLIC_URL>/mcp`). Tools:
   `create_paste` (server-side encryption: requires `allow_server_encryption`), `get_paste`
-  (takes a full share URL; the server decrypts, so the key reaches the server: documented).
+  (takes a full share URL; the server decrypts, so the key reaches the server: documented),
+  `request_secret_link` (builds a preset link, §10, for someone to send the user a secret).
   Rate-limited like the API. Only `POST` is served (`GET` 405: no server-initiated stream), no
   CORS (connectors call it from their servers), cross-site browser requests 403 (§4).
 - The initialize result carries `instructions`; tools carry annotations (`create_paste`:
   not read-only, not destructive, open world; `get_paste`: destructive, since it consumes
-  burn-after-reading pastes). The `create_paste` text result starts with the share URL; the
-  hosted server lists its actual expirations in the tool description.
+  burn-after-reading pastes; `request_secret_link`: read-only, idempotent, closed world).
+  The `create_paste` text result starts with the share URL; the hosted server lists its actual
+  expirations in the tool description.
+- `request_secret_link` (`expires_in`, `burn_after_reading`, `require_password`, all optional)
+  returns `<base>/?expires=…&burn=1&password=1` with only the options set, and a text result
+  starting with that URL. It stores nothing and sees no secret: the sender encrypts in the
+  browser, so it is zero-knowledge in both modes. It never takes a password, only
+  `require_password`. `expires_in` must be an allowed value (`never` only when allowed), else
+  a tool error lists them; the local server reads them from `GET /api/v1/config`.
 - Local: `retyc-paste mcp --server https://paste.retyc.com` (stdio). Same tools, but crypto
   runs locally: zero-knowledge. Uses `pkg/client`.
 - SDK: `github.com/modelcontextprotocol/go-sdk`.
@@ -303,6 +311,16 @@ bun only (never Node/npm), Tailwind v4, Alpine.js CSP build, DM Sans, lucide ico
 tokens taken from `~/dev/RETYC/retyc-website`. Built into `web/dist`, embedded with
 `go:embed` (package `web`, `web.Dist`). Strict CSP (no inline script/style, no eval).
 Footer and about page link to https://retyc.com/ (backlinks, no `nofollow`).
+
+Preset links: the home page reads creation options from its query string, so a link like
+`https://paste.retyc.com/?expires=1h&burn=1&password=1` asks someone to send a secret with
+chosen settings. `expires` must be one of the instance's choices (`GET /api/v1/config`,
+`never` only when allowed); `burn` and `password` take `1`, `true`, `0` or `false` (case
+insensitive). `password=1` only makes a password mandatory before creating: the password
+itself is never read from the URL (query strings end up in server logs and browser history).
+Any other `password` value is ignored with a warning and removed from the history entry.
+Invalid values and unknown parameters are ignored silently: the form keeps its defaults. The
+user can still change every option; "New paste" restores the preset burn setting.
 
 WebMCP ([W3C WebML CG draft](https://webmachinelearning.github.io/webmcp/)): when
 `document.modelContext` exists, every page registers `create_paste` (`text`, `expires_in`,

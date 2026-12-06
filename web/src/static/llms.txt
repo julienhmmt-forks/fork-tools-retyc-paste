@@ -7,7 +7,7 @@ The official public instance is https://paste.retyc.com (nothing to install). re
 ## Use it from an AI assistant (MCP)
 
 - MCP connector URL: `https://paste.retyc.com/mcp` (remote MCP, streamable HTTP, no authentication). Add it as a custom connector in Claude, ChatGPT, Cursor or VS Code, or run `claude mcp add --transport http retyc-paste https://paste.retyc.com/mcp`.
-- Tools: `create_paste` (text, optional `expires_in`, `burn_after_reading`, `password`) returns a share URL to give to the user as is; `get_paste` reads a share URL.
+- Tools: `create_paste` (text, optional `expires_in`, `burn_after_reading`, `password`) returns a share URL to give to the user as is; `get_paste` reads a share URL; `request_secret_link` (optional `expires_in`, `burn_after_reading`, `require_password`) returns a link that asks someone else to send the user a secret, encrypted in their browser.
 - The server encrypts the text: it is stored encrypted but the server sees it briefly (not zero-knowledge).
 
 ## In-browser AI agents (WebMCP)
