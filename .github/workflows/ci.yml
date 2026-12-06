@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -13,8 +14,73 @@ permissions:
   contents: read
 
 jobs:
+  # Decides which jobs run. A pull request only runs the jobs whose inputs
+  # changed (a change to this workflow runs them all); skipped jobs count as
+  # passed for required checks. Pushes to master and manual runs run every
+  # check, as a safety net for what the pull request filters skipped: only the
+  # image publication still depends on what changed.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
+      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go == 'true' }}
+      s3: ${{ github.event_name != 'pull_request' || steps.filter.outputs.s3 == 'true' }}
+      release: ${{ github.event_name != 'pull_request' || steps.filter.outputs.release == 'true' }}
+      # Docker build on a pull request: the image recipe changed.
+      docker: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.docker == 'true' }}
+      # Docker publish on master: anything that ends up in the image changed.
+      image: >-
+        ${{ steps.filter.outputs.docker == 'true' || steps.filter.outputs.go == 'true' ||
+            steps.filter.outputs.web == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          filters: |
+            workflow: &workflow
+              - .github/workflows/ci.yml
+            gomod: &gomod
+              - go.mod
+              - go.sum
+            web:
+              - *workflow
+              - web/**
+              - internal/crypto/testdata/** # web/test/crypto.test.ts
+            go:
+              - *workflow
+              - *gomod
+              - "**/*.go"
+              - api/**
+              - "**/testdata/**"
+              - .golangci.yml
+            s3:
+              - *workflow
+              - *gomod
+              - internal/store/**
+            docker:
+              - *workflow
+              - *gomod
+              - Dockerfile.dev
+              - .dockerignore
+            release:
+              - *workflow
+              - .goreleaser.yaml
+              - Dockerfile
+              - packaging/**
+
   web:
     name: Frontend
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,15 +101,11 @@ jobs:
       - name: Build
         working-directory: web
         run: bun run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: web-dist
-          path: web/dist
-          include-hidden-files: true
-          retention-days: 1
 
   s3:
     name: S3 conformance (RustFS)
+    needs: changes
+    if: needs.changes.outputs.s3 == 'true'
     runs-on: ubuntu-latest
     services:
       rustfs:
@@ -70,18 +132,17 @@ jobs:
           RETYC_PASTE_TEST_S3_SECRET_KEY: rustfsadmin
         run: go test -race -count=3 ./internal/store/s3/
 
+  # The Go tests serve an in-memory fstest.MapFS, and web/dist/.gitkeep is enough
+  # for //go:embed: no need to wait for the frontend build.
   go:
     name: Go
-    needs: web
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: web-dist
-          path: web/dist
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -102,23 +163,17 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
+  # One job for every release target: they share the module and build caches,
+  # instead of eight runners each restoring them for a ~10 s compile.
   build:
-    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: web
+    name: Cross-compile
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        goos: [linux, freebsd, openbsd, netbsd]
-        goarch: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: web-dist
-          path: web/dist
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -126,12 +181,18 @@ jobs:
       - name: Cross-compile
         env:
           CGO_ENABLED: "0"
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-        run: go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/retyc-paste
+        run: |
+          for target in linux/amd64 linux/arm64 freebsd/amd64 freebsd/arm64 \
+                        openbsd/amd64 openbsd/arm64 netbsd/amd64 netbsd/arm64; do
+            echo "::group::${target}"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/retyc-paste
+            echo "::endgroup::"
+          done
 
   goreleaser:
     name: GoReleaser check
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -146,12 +207,19 @@ jobs:
           version: "~> v2"
           args: check
 
-  # Pull requests: build only. Pushes to master (once the tests pass): publish
+  # Pull requests: build only, and only when the image recipe changed (the code
+  # itself is covered by the jobs above). Pushes to master that change the
+  # image content (once every check passes): publish
   # ghcr.io/retyc/retyc-paste:master and :sha-<short>, signed with cosign.
   # Release tags (latest, X.Y, X.Y.Z) come from GoReleaser in release.yml.
   docker:
     name: Docker ${{ github.event_name == 'push' && 'publish' || 'build' }}
-    needs: [go, s3]
+    needs: [changes, web, go, s3]
+    # Skipped dependencies are fine, failed or cancelled ones are not.
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') &&
+      (github.event_name == 'push' && needs.changes.outputs.image == 'true' ||
+       github.event_name != 'push' && needs.changes.outputs.docker == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
