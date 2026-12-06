@@ -19,6 +19,8 @@ type CreateInput struct {
 	ExpiresIn        string `json:"expires_in,omitempty" jsonschema:"How long the link works. Omit to use the server default (usually 1d = one day)."`
 	BurnAfterReading bool   `json:"burn_after_reading,omitempty" jsonschema:"If true, the paste is deleted the first time someone opens the link, so it can be read only once. Use it for secrets (passwords, API keys). Default false."`
 	Password         string `json:"password,omitempty" jsonschema:"Optional extra password needed to open the link. Only set it if the user asks for one, and remind them to share it separately."`
+	Title            string `json:"title,omitempty" jsonschema:"Optional title or file name shown above the text and used for downloads, e.g. main.go or build.log (at most 256 bytes, one line)."`
+	Language         string `json:"language,omitempty" jsonschema:"Optional syntax for highlighting, lowercase: go, python, javascript, typescript, json, yaml, bash, sql, diff, markdown... Use diff for patches, plaintext for none. Omit to let the viewer detect it."`
 }
 
 // CreateOutput is the create_paste result.
@@ -42,6 +44,8 @@ type GetInput struct {
 type GetOutput struct {
 	ID               string `json:"id"`
 	Text             string `json:"-"`
+	Title            string `json:"title,omitempty" jsonschema:"Title or file name, if the paste has one."`
+	Language         string `json:"language,omitempty" jsonschema:"Syntax of the text, if the paste has one."`
 	BurnAfterReading bool   `json:"burn_after_reading" jsonschema:"True if the paste was destroyed by this read."`
 	CreatedAt        string `json:"created_at"`
 	ExpiresAt        string `json:"expires_at,omitempty"`

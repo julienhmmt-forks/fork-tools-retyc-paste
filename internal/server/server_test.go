@@ -239,7 +239,18 @@ func TestCreateValidation(t *testing.T) {
 		{"password string in encrypted mode", with("password", "x"), "", nil, 400, "invalid_password"},
 		{"ciphertext too large", with("ciphertext", big), "", func(c *config.Config) { c.MaxSize = 1024 }, 413, "too_large"},
 		{"body too large", with("ciphertext", b64(make([]byte, 8192))), "", func(c *config.Config) { c.MaxSize = 16 }, 413, "too_large"},
+		{"version 1", with("version", 1), "", nil, 201, ""},
+		{"version 2", with("version", 2), "", nil, 201, ""},
+		{"version 0", with("version", 0), "", nil, 400, "invalid_version"},
+		{"version 3", with("version", 3), "", nil, 400, "invalid_version"},
+		{"title in clear with ciphertext", with("title", "x.go"), "", nil, 400, "invalid_request"},
+		{"language in clear with ciphertext", with("language", "go"), "", nil, 400, "invalid_request"},
 		{"text ok", map[string]any{"text": "hi"}, "", nil, 201, ""},
+		{"text title and language", map[string]any{"text": "hi", "title": "a.go", "language": "go"}, "", nil, 201, ""},
+		{"text with version", map[string]any{"text": "hi", "version": 2}, "", nil, 400, "invalid_request"},
+		{"text bad title", map[string]any{"text": "hi", "title": "a\nb"}, "", nil, 400, "invalid_title"},
+		{"text long title", map[string]any{"text": "hi", "title": strings.Repeat("a", 257)}, "", nil, 400, "invalid_title"},
+		{"text bad language", map[string]any{"text": "hi", "language": "Go"}, "", nil, 400, "invalid_language"},
 		{"text empty", map[string]any{"text": ""}, "", nil, 400, "invalid_text"},
 		{"text password bool", map[string]any{"text": "hi", "password": true}, "", nil, 400, "invalid_password"},
 		{"text with iv", map[string]any{"text": "hi", "iv": "AAAA"}, "", nil, 400, "invalid_request"},
@@ -956,6 +967,27 @@ func TestMCP(t *testing.T) {
 		`retyc_paste_decrypt_failures_total{reason="decryption_failed"} 1`,
 		`retyc_paste_decrypt_failures_total{reason="password_required"} 1`,
 	)
+
+	// Title and language round-trip through the encrypted v2 header.
+	res = call("create_paste", map[string]any{"text": "print(1)", "title": "a.py", "language": "python"})
+	if res.IsError {
+		t.Fatalf("create_paste with title: %s", text(res))
+	}
+	sc, _ = json.Marshal(res.StructuredContent)
+	_ = json.Unmarshal(sc, &out)
+	res = call("get_paste", map[string]any{"url": out.URL})
+	sc, _ = json.Marshal(res.StructuredContent)
+	var got struct {
+		Title    string `json:"title"`
+		Language string `json:"language"`
+	}
+	_ = json.Unmarshal(sc, &got)
+	if res.IsError || text(res) != "print(1)" || got.Title != "a.py" || got.Language != "python" {
+		t.Fatalf("get_paste with title: %s / %s", sc, text(res))
+	}
+	if res := call("create_paste", map[string]any{"text": "x", "language": "Not Valid"}); !res.IsError {
+		t.Fatal("invalid language accepted")
+	}
 }
 
 func TestMCPDisabled(t *testing.T) {

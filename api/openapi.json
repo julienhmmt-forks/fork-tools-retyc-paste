@@ -121,6 +121,30 @@
               "description": "text/plain body only: optional password, also needed to read the paste. Never put it in the URL.",
               "type": "string"
             }
+          },
+          {
+            "name": "X-Paste-Title",
+            "in": "header",
+            "description": "text/plain body only: optional title or file name (UTF-8, at most 256 bytes), encrypted with the text.",
+            "schema": {
+              "description": "text/plain body only: optional title or file name (UTF-8, at most 256 bytes), encrypted with the text.",
+              "examples": [
+                "main.go"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Paste-Language",
+            "in": "header",
+            "description": "text/plain body only: optional syntax for highlighting, e.g. go, diff, markdown.",
+            "schema": {
+              "description": "text/plain body only: optional syntax for highlighting, e.g. go, diff, markdown.",
+              "examples": [
+                "go"
+              ],
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -719,6 +743,17 @@
             ],
             "pattern": "^[A-Za-z0-9_-]{22}$",
             "type": "string"
+          },
+          "version": {
+            "description": "Crypto format of the ciphertext: 1 (text only) or 2 (encrypted title and language header). Omitted: 1.",
+            "enum": [
+              1,
+              2
+            ],
+            "examples": [
+              1
+            ],
+            "type": "integer"
           }
         },
         "required": [
@@ -783,7 +818,8 @@
           "version": {
             "description": "Crypto format version.",
             "enum": [
-              1
+              1,
+              2
             ],
             "type": "integer"
           }
@@ -845,7 +881,8 @@
           "version": {
             "description": "Crypto format version.",
             "enum": [
-              1
+              1,
+              2
             ],
             "type": "integer"
           }
@@ -877,6 +914,14 @@
             ],
             "type": "string"
           },
+          "language": {
+            "description": "Optional syntax of the text for highlighting, e.g. go, python, diff, markdown; plaintext for none. Encrypted with the text.",
+            "examples": [
+              "go"
+            ],
+            "pattern": "^[a-z0-9][a-z0-9+#._-]{0,31}$",
+            "type": "string"
+          },
           "password": {
             "description": "Optional password.",
             "type": "string"
@@ -887,6 +932,14 @@
               "hello"
             ],
             "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "description": "Optional title or file name (at most 256 bytes of UTF-8, no control or bidirectional control characters), encrypted with the text.",
+            "examples": [
+              "main.go"
+            ],
+            "maxLength": 256,
             "type": "string"
           }
         },

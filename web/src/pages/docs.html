@@ -14,7 +14,7 @@
 
     <section id="ai" aria-labelledby="ai-title">
       <h2 id="ai-title">Use it with your AI</h2>
-      <p>Add this server to your assistant as a remote MCP server (also called a custom connector). Then just ask, for example: <em>“put this log in a paste and give me the link”</em> or <em>“share this script as a link that expires in one hour and can be read only once”</em>. The assistant gets three tools: <code>create_paste</code> returns a share link, <code>get_paste</code> reads one, and <code>request_secret_link</code> builds a link that <a href="#presets">asks someone else for a secret</a> (<em>“give me a link so Paul can send me the Wi-Fi password, readable once”</em>). That last one never sees the secret: it is encrypted in the sender's browser.</p>
+      <p>Add this server to your assistant as a remote MCP server (also called a custom connector). Then just ask, for example: <em>“put this log in a paste and give me the link”</em> or <em>“share this script as a link that expires in one hour and can be read only once”</em>. The assistant gets three tools: <code>create_paste</code> returns a share link, <code>get_paste</code> reads one, and <code>request_secret_link</code> builds a link that <a href="#presets">asks someone else for a secret</a> (<em>“give me a link so Paul can send me the Wi-Fi password, readable once”</em>). That last one never sees the secret: it is encrypted in the sender's browser. A paste can also get a title (a file name like <code>main.go</code>) and a language, so readers get syntax highlighting: ask for a diff, it is shown with coloured lines.</p>
       <p>The connector URL, with no sign-in and no API key:</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/mcp</code></pre></div>
       <p>Pastes are stored encrypted and expire, but with this connector the server sees the text briefly while encrypting it. For text the server must never see, use the <a href="#advanced">end-to-end encrypted options</a>.</p>
@@ -68,7 +68,7 @@
       <h3 id="ai-webmcp">In-browser AI agents (WebMCP)</h3>
       <p><a href="https://webmachinelearning.github.io/webmcp/" rel="noopener">WebMCP</a> is a draft specification from the W3C Web Machine Learning Community Group: a web page offers tools to the AI agent built into the browser, with no connector to install. Every retyc-paste page offers them when the browser supports it:</p>
       <ul>
-        <li><code>create_paste</code> (every page): shares text as a link, with an optional expiration, burn after reading and password. It returns the share link and a private delete token.</li>
+        <li><code>create_paste</code> (every page): shares text as a link, with an optional expiration, burn after reading, password, title and language. It returns the share link and a private delete token.</li>
         <li><code>read_current_paste</code> (on a paste page): returns the text of the paste open in the tab. It never opens a burn-after-reading paste by itself: you click <strong>Reveal</strong> first, since reading it deletes it. For a password-protected paste, the agent asks you for the password.</li>
       </ul>
       <p>These tools run inside the page, so the text is encrypted and decrypted in your browser, exactly like when you use the page yourself: the server only stores ciphertext and never sees the key (zero-knowledge). That makes them the end-to-end encrypted way to use retyc-paste from an AI agent, with nothing to install.</p>
@@ -81,6 +81,8 @@
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl --data-binary @notes.txt https://paste.retyc.com/api/v1/pastes</code></pre></div>
       <p>Pipe the output of any command, and pick the expiration (<code>5m</code>, <code>1h</code>, <code>1d</code>, <code>1w</code>, <code>1mo</code>) or burn after reading in the query string:</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>make test 2&gt;&amp;1 | curl --data-binary @- 'https://paste.retyc.com/api/v1/pastes?expires=1h&amp;burn=1'</code></pre></div>
+      <p>Name it and pick its syntax highlighting with headers, both encrypted with the text: <code>-H 'X-Paste-Title: build.log'</code>, <code>-H 'X-Paste-Language: diff'</code> (for instance <code>go</code>, <code>python</code>, <code>json</code>, <code>markdown</code>, <code>plaintext</code>; without it the viewer guesses from the title or the text).</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>git diff | curl --data-binary @- -H 'X-Paste-Title: fix.patch' https://paste.retyc.com/api/v1/pastes</code></pre></div>
       <p>To protect it with a password, send it in a header (never in the URL): <code>-H 'X-Paste-Password: secret'</code>. The response also carries the <code>X-Delete-Token</code> and <code>X-Expires-At</code> headers (use <code>curl -i</code> to see them). Add <code>-H 'Accept: application/json'</code> to get a JSON response instead.</p>
       <p>Prefer JSON in, JSON out:</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl -s https://paste.retyc.com/api/v1/pastes \
@@ -118,9 +120,9 @@
       <h3><span class="method">POST</span><code>/api/v1/pastes</code></h3>
       <p>Create a paste. Three bodies are accepted:</p>
       <ul>
-        <li><code>text/plain</code>: the raw text, encrypted by the server (see <a href="#curl">above</a>). Query parameters <code>expires</code> and <code>burn</code>, header <code>X-Paste-Password</code>. Answers the share link as plain text, or JSON with <code>Accept: application/json</code>.</li>
-        <li>JSON with <code>text</code>: encrypted by the server, with <code>expires_in</code>, <code>burn_after_reading</code> and an optional <code>password</code>.</li>
-        <li>JSON with <code>ciphertext</code>, <code>iv</code>, <code>salt</code>: encrypted by your client (<a href="#encrypted">format v1</a>), zero-knowledge.</li>
+        <li><code>text/plain</code>: the raw text, encrypted by the server (see <a href="#curl">above</a>). Query parameters <code>expires</code> and <code>burn</code>, headers <code>X-Paste-Password</code>, <code>X-Paste-Title</code> and <code>X-Paste-Language</code>. Answers the share link as plain text, or JSON with <code>Accept: application/json</code>.</li>
+        <li>JSON with <code>text</code>: encrypted by the server, with <code>expires_in</code>, <code>burn_after_reading</code> and optional <code>password</code>, <code>title</code> (a title or file name, at most 256 bytes) and <code>language</code> (for highlighting, e.g. <code>go</code>, <code>diff</code>).</li>
+        <li>JSON with <code>ciphertext</code>, <code>iv</code>, <code>salt</code> and <code>version</code> (<code>1</code> by default, <code>2</code> with an encrypted title or language): encrypted by your client (<a href="#encrypted">format v1 or v2</a>), zero-knowledge.</li>
       </ul>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl -s https://paste.retyc.com/api/v1/pastes \
   -H 'Content-Type: application/json' \
@@ -131,7 +133,7 @@
       <h3><span class="method">GET</span><code>/api/v1/pastes/{id}</code></h3>
       <p>Fetch the encrypted paste. If it was created with <code>burn_after_reading</code>, this read deletes it: only one reader ever gets it. <code>GET /api/v1/pastes/{id}/meta</code> returns its flags without consuming it.</p>
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>curl https://paste.retyc.com/api/v1/pastes/AbC123xYz789
-# {"id":"AbC123xYz789","version":1,"ciphertext":"...","iv":"...","salt":"...",
+# {"id":"AbC123xYz789","version":2,"ciphertext":"...","iv":"...","salt":"...",
 #  "password":false,"burn_after_reading":false,"created_at":"...","expires_at":"..."}</code></pre></div>
 
       <h3><span class="method">DELETE</span><code>/api/v1/pastes/{id}</code></h3>
@@ -160,6 +162,9 @@
       <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code># create a paste from stdin and print its link
 echo "hello" | retyc-paste create --server https://paste.retyc.com
 
+# with a title (file name) and a language for highlighting, both encrypted
+retyc-paste create --server https://paste.retyc.com --title main.go --language go main.go
+
 # read a paste from its full share URL
 retyc-paste get 'https://paste.retyc.com/p/AbC123xYz789#&lt;key&gt;'
 
@@ -170,7 +175,7 @@ retyc-paste mcp --server https://paste.retyc.com
 retyc-paste version</code></pre></div>
       <p>Run <code>retyc-paste &lt;command&gt; -h</code> for all flags.</p>
 
-      <h3 id="encrypted">Client-side encryption (format v1)</h3>
+      <h3 id="encrypted">Client-side encryption (formats v1 and v2)</h3>
       <p>To keep the zero-knowledge guarantee in your own client, encrypt before upload. Compression is not byte-stable across implementations, so implementations are verified by <em>decrypting</em> shared test vectors.</p>
       <table>
         <caption class="sr-only">Format v1 parameters</caption>
@@ -185,6 +190,7 @@ retyc-paste version</code></pre></div>
         <tr><td>AAD</td><td>ASCII <code>retyc-paste:v1:&lt;b&gt;:&lt;p&gt;</code>, with <code>b</code> = 1 if burn after reading and <code>p</code> = 1 if password, else 0</td></tr>
         </tbody>
       </table>
+      <p>Format v2 adds an encrypted title and language: the plaintext becomes a one-line JSON header, a newline, then the text (<code>{"title":"main.go","language":"go"}\n…</code>), the AAD starts with <code>retyc-paste:v2:</code>, and the upload carries <code>"version":2</code>. Write v1 when there is neither title nor language.</p>
       <p>Share URL: <code>https://paste.retyc.com/p/&lt;id&gt;#&lt;b64u(K)&gt;</code>. The full specification lives in <a href="https://github.com/retyc/retyc-paste/blob/main/docs/SPEC.md" rel="noopener">docs/SPEC.md</a>. Need to send files instead of text? Try <a href="https://retyc.com/" rel="noopener">Retyc</a>.</p>
     </section>
   </article>

@@ -34,12 +34,13 @@ export function expirationChoices(cfg: Config): { list: string[]; def: string } 
 export async function publish(
   origin: string,
   text: string,
-  opts: { password?: string; burn?: boolean; expiresIn: string; maxSize: number },
+  opts: { password?: string; burn?: boolean; expiresIn: string; maxSize: number; title?: string; language?: string },
 ): Promise<Published> {
   const key = newKey();
-  const sealed = await encrypt(key, text, { password: opts.password, burn: opts.burn });
+  const sealed = await encrypt(key, text, { password: opts.password, burn: opts.burn, title: opts.title, language: opts.language });
   if (sealed.ciphertext.length > opts.maxSize) throw new Error(`This paste is too large (max ${fmtBytes(opts.maxSize)}).`);
   const res = await createPaste({
+    ...(sealed.flags.version === 2 ? { version: 2 } : {}),
     ciphertext: b64uEncode(sealed.ciphertext),
     iv: b64uEncode(sealed.iv),
     salt: b64uEncode(sealed.salt),

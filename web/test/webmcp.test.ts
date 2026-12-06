@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import * as realApi from "../src/ts/api";
 import type { Config, CreateBody } from "../src/ts/api";
-import { b64uDecode, decrypt } from "../src/ts/crypto";
+import { b64uDecode, decrypt, decryptContent } from "../src/ts/crypto";
 
 const cfg: Config = {
   version: "1.0.0",
@@ -96,6 +96,7 @@ test("create_paste encrypts locally and returns an own-origin link", async () =>
   const body = posted[0]!;
   expect(JSON.stringify(body)).not.toContain("hello agent");
   expect(body).toMatchObject({ expires_in: "1h", burn_after_reading: true, password: false });
+  expect(body.version).toBeUndefined(); // v1 without metadata: older servers refuse the field
   expect(out).toMatchObject({
     expires_at: "2026-12-05T00:00:00Z",
     burn_after_reading: true,
@@ -115,6 +116,23 @@ test("create_paste encrypts locally and returns an own-origin link", async () =>
   expect(await decrypt(key, sealed)).toBe("hello agent");
 });
 
+test("create_paste encrypts a title and a language (format v2)", async () => {
+  const { mc } = setup("/");
+  await settle(mc, 1);
+  const out = (await mc.get("create_paste").execute({ text: "-a\n+b\n", title: "fix.patch", language: "diff" })) as Record<string, unknown>;
+  const body = posted[0]!;
+  expect(body.version).toBe(2);
+  expect(JSON.stringify(body)).not.toContain("fix.patch");
+  const key = b64uDecode(String(out.url).split("#")[1]!);
+  const sealed = {
+    ciphertext: b64uDecode(body.ciphertext),
+    iv: b64uDecode(body.iv),
+    salt: b64uDecode(body.salt),
+    flags: { burn: false, password: false, version: 2 },
+  };
+  expect(await decryptContent(key, sealed)).toEqual({ text: "-a\n+b\n", title: "fix.patch", language: "diff" });
+});
+
 test("create_paste uses the default expiration and supports a password", async () => {
   const { mc } = setup("/");
   await settle(mc, 1);
@@ -127,7 +145,7 @@ test("create_paste reports invalid input in the result", async () => {
   const { mc } = setup("/");
   await settle(mc, 1);
   const t = mc.get("create_paste");
-  for (const input of [{}, { text: "  " }, { text: "x", expires_in: "1y" }, { text: "x", burn_after_reading: "yes" }, { text: "x", password: 1 }]) {
+  for (const input of [{}, { text: "  " }, { text: "x", expires_in: "1y" }, { text: "x", burn_after_reading: "yes" }, { text: "x", password: 1 }, { text: "x", title: "a\nb" }, { text: "x", language: "Go" }]) {
     const out = (await t.execute(input)) as Record<string, unknown>;
     expect(typeof out.error).toBe("string");
   }
@@ -137,7 +155,7 @@ test("create_paste reports invalid input in the result", async () => {
   expect(posted.length).toBe(0);
 });
 
-function fakeSource(init: { state: string; burn?: boolean; text?: string; error?: string }, password = "") {
+function fakeSource(init: { state: string; burn?: boolean; text?: string; error?: string; title?: string; language?: string }, password = "") {
   const s = { burn: false, text: "", error: "", ...init };
   const calls: string[] = [];
   setPasteSource({
@@ -177,6 +195,8 @@ test("read_current_paste returns revealed text, capped", async () => {
   const t = mc.get("read_current_paste");
   fakeSource({ state: "ready", burn: true, text: "hello" });
   expect(await t.execute({})).toEqual({ status: "ok", text: "hello", truncated: false, length: 5, burn_after_reading: true });
+  fakeSource({ state: "ready", text: "x", title: "a.go", language: "go" });
+  expect(await t.execute({})).toMatchObject({ status: "ok", text: "x", title: "a.go", language: "go" });
   fakeSource({ state: "ready", text: "a".repeat(MAX_READ_CHARS + 10) });
   const out = (await t.execute({})) as Record<string, unknown>;
   expect(out).toMatchObject({ status: "ok", truncated: true, length: MAX_READ_CHARS + 10 });

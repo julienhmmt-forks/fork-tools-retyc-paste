@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 
+	"github.com/retyc/retyc-paste/internal/crypto"
 	"github.com/retyc/retyc-paste/internal/mcptools"
 	"github.com/retyc/retyc-paste/pkg/client"
 )
@@ -57,8 +58,14 @@ func cmdCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	expires := fs.String("expires", "", "expiration, e.g. 5m, 1h, 1d, 1w, 1mo, never (default: server default)")
 	burn := fs.Bool("burn", false, "burn after reading: delete the paste after its first read")
 	password := fs.Bool("password", false, "protect with a password (from env "+envPassword+", or prompted)")
+	title := fs.String("title", "", "optional title or file name shown above the text, e.g. main.go (encrypted)")
+	language := fs.String("language", "", "optional syntax for highlighting, e.g. go, python, diff, markdown, plaintext (encrypted;\n"+
+		"default: guessed by the viewer from the title's extension or the text)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
+	}
+	if err := (crypto.Content{Title: *title, Language: *language}).Validate(); err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 	if fs.NArg() > 1 {
 		fs.Usage()
@@ -105,7 +112,9 @@ func cmdCreate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	if err != nil {
 		return err
 	}
-	created, err := c.Create(ctx, string(data), client.CreateOptions{ExpiresIn: *expires, BurnAfterReading: *burn, Password: pw})
+	created, err := c.Create(ctx, string(data), client.CreateOptions{
+		ExpiresIn: *expires, BurnAfterReading: *burn, Password: pw, Title: *title, Language: *language,
+	})
 	if err != nil {
 		return err
 	}

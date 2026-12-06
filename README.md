@@ -58,6 +58,8 @@ its own domain.
 - AES-256-GCM, optional password (PBKDF2 + HKDF), compressed before encryption.
 - Burn after reading (atomic: only one reader ever gets the paste) and expiration.
 - QR code of the share link, generated in the browser (the key never leaves it), to hand a paste to a phone.
+- Optional title and language, encrypted with the text: syntax highlighting (detected
+  when not given), coloured diffs and a Markdown preview, all rendered in the browser.
 - Local filesystem or any S3-compatible storage (AWS, RustFS, Garage, Ceph, Scaleway, OVH...).
 - REST API, CLI (`create`, `get`) and MCP server (hosted or local over stdio).
 - Per-IP rate limiting, strict CSP, single binary with embedded frontend.
@@ -196,6 +198,7 @@ Full details in [`docs/SPEC.md`](docs/SPEC.md); every instance serves its OpenAP
 ```sh
 curl --data-binary @notes.txt 'https://paste.retyc.com/api/v1/pastes?expires=1h&burn=1'
 # password: -H 'X-Paste-Password: secret' (never in the URL); JSON answer: -H 'Accept: application/json'
+# title and highlighting: -H 'X-Paste-Title: fix.patch' -H 'X-Paste-Language: diff'
 ```
 
 JSON body (server-side encryption mode):
@@ -215,6 +218,7 @@ For zero-knowledge from the command line, use the CLI (encrypts locally):
 
 ```sh
 echo "secret" | retyc-paste create --server https://paste.retyc.com
+retyc-paste create --server https://paste.retyc.com --title main.go main.go
 retyc-paste get 'https://paste.retyc.com/p/AbC123xYz789#<key>'
 ```
 

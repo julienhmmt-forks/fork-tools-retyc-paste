@@ -1,6 +1,6 @@
 <div class="container-ui py-6 sm:py-10" x-data="view" @keydown.ctrl.shift.c.window="copyLink" @keydown.meta.shift.c.window="copyLink">
   <div class="mx-auto max-w-5xl">
-    <h1 class="sr-only">Encrypted paste</h1>
+    <h1 :class="headingClass" x-text="heading" x-cloak>Encrypted paste</h1>
 
     <!-- Loading -->
     <section x-show="isLoading" aria-live="polite" aria-label="Loading">
@@ -58,8 +58,11 @@
           <span class="badge badge-primary">{{i shield-check size-4 }} <span>Decrypted in your browser</span></span>
           <span class="badge">{{i clock size-3.5 }} <span x-text="remaining"></span></span>
           <span x-show="burned" x-cloak class="badge badge-error">{{i flame size-3.5 }} <span>Burn after reading</span></span>
+          <span x-show="canColor" x-cloak class="badge">{{i code-xml size-3.5 }} <span x-text="languageLabel"></span></span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" x-show="isMarkdown" x-cloak class="btn btn-md btn-neutral btn-outline" :aria-pressed="previewPressed" @click="togglePreview" title="Show the Markdown rendered, or its source">{{i book-open size-4 }} <span>Preview</span></button>
+          <button type="button" x-show="canColor" x-cloak class="btn btn-md btn-neutral btn-outline" :aria-pressed="colorsPressed" @click="toggleColors" title="Syntax highlighting on or off">{{i palette size-4 }} <span>Highlight</span></button>
           <button type="button" class="btn btn-md btn-neutral btn-outline" :aria-pressed="wrapPressed" @click="toggleWrap">{{i wrap-text size-4 }} <span>Wrap</span></button>
           <button type="button" class="btn btn-md btn-neutral btn-outline" :aria-pressed="rawPressed" @click="toggleRaw">{{i code size-4 }} <span>Raw</span></button>
           <button type="button" x-show="!burned" class="btn btn-md btn-neutral btn-outline" @click="showQr" aria-haspopup="dialog" aria-label="QR code">{{i qr-code size-4 }} <span class="hidden sm:inline">QR code</span></button>
@@ -72,7 +75,9 @@
       </div>
 
       <div class="card card-glow overflow-hidden">
-        <div id="code" :class="codeClass" tabindex="0" role="region" aria-label="Paste content"><div class="code-inner"><pre id="code-gutter" class="code-gutter" aria-hidden="true"></pre><pre class="code-content"><code id="code-content"></code></pre></div></div>
+        <div id="code" x-show="showCode" :class="codeClass" tabindex="0" role="region" aria-label="Paste content"><div class="code-inner"><pre id="code-gutter" class="code-gutter" aria-hidden="true"></pre><pre class="code-content"><code id="code-content" x-show="showPlain"></code><code id="code-hl" class="hljs" x-show="showColored" x-cloak></code></pre></div></div>
+        <p x-show="hasPreviewNote" x-cloak class="border-b border-default bg-muted px-4 py-2 text-sm text-muted" role="status" x-text="previewNote"></p>
+        <div id="md-preview" data-worker="{{asset:md-worker.js}}" x-show="preview" x-cloak class="prose md-preview" role="region" aria-label="Markdown preview"></div>
         <div class="editor-bar">
           <span><span x-text="linesLabel"></span> · Created <time :datetime="createdISO" x-text="created"></time></span>
           <button type="button" x-show="!burned" class="inline-flex items-center gap-1.5 font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" @click="clone">{{i copy-plus size-4 }} <span>New paste from this</span></button>

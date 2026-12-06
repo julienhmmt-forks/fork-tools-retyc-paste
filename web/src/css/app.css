@@ -173,6 +173,132 @@
     @apply animate-pulse rounded bg-elevated;
   }
 
+  /* ---------- Syntax highlighting (highlight.js classes, our own palette) ---------- */
+  .hljs {
+    --hl-keyword: #cf222e;
+    --hl-string: #0a3069;
+    --hl-number: #0550ae;
+    --hl-comment: #6e7781;
+    --hl-title: #8250df;
+    --hl-type: #953800;
+    --hl-tag: #116329;
+    --hl-add: #116329;
+    --hl-del: #82071e;
+  }
+  .dark .hljs {
+    --hl-keyword: #ff7b72;
+    --hl-string: #a5d6ff;
+    --hl-number: #79c0ff;
+    --hl-comment: #8b949e;
+    --hl-title: #d2a8ff;
+    --hl-type: #ffa657;
+    --hl-tag: #7ee787;
+    --hl-add: #aff5b4;
+    --hl-del: #ffdcd7;
+  }
+  .hljs-keyword,
+  .hljs-doctag,
+  .hljs-template-tag,
+  .hljs-template-variable,
+  .hljs-variable.language_,
+  .hljs-selector-tag {
+    color: var(--hl-keyword);
+  }
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-meta .hljs-string {
+    color: var(--hl-string);
+  }
+  .hljs-number,
+  .hljs-literal,
+  .hljs-attr,
+  .hljs-attribute,
+  .hljs-property,
+  .hljs-symbol,
+  .hljs-bullet,
+  .hljs-selector-attr,
+  .hljs-selector-class,
+  .hljs-selector-id,
+  .hljs-operator {
+    color: var(--hl-number);
+  }
+  .hljs-comment,
+  .hljs-quote {
+    color: var(--hl-comment);
+    font-style: italic;
+  }
+  .hljs-title,
+  .hljs-title.function_,
+  .hljs-section,
+  .hljs-meta {
+    color: var(--hl-title);
+  }
+  .hljs-type,
+  .hljs-built_in,
+  .hljs-title.class_,
+  .hljs-variable,
+  .hljs-params {
+    color: var(--hl-type);
+  }
+  .hljs-name,
+  .hljs-tag,
+  .hljs-selector-pseudo {
+    color: var(--hl-tag);
+  }
+  .hljs-section,
+  .hljs-strong {
+    font-weight: 700;
+  }
+  .hljs-emphasis {
+    font-style: italic;
+  }
+  /* Diffs and patches: whole added / removed lines tinted. */
+  .hljs-addition,
+  .hljs-deletion {
+    display: inline-block;
+    min-width: 100%;
+  }
+  .hljs-addition {
+    color: var(--hl-add);
+    background: color-mix(in srgb, var(--ui-success) 14%, transparent);
+  }
+  .hljs-deletion {
+    color: var(--hl-del);
+    background: color-mix(in srgb, var(--ui-error) 14%, transparent);
+  }
+
+  /* ---------- Markdown preview of a paste ---------- */
+  .md-preview {
+    @apply overflow-x-auto rounded-b-xl bg-default p-4 break-words sm:p-6;
+  }
+  .md-preview > :first-child {
+    @apply mt-0;
+  }
+  .md-preview h2 {
+    @apply mt-8 text-xl;
+  }
+  .md-preview h4,
+  .md-preview h5,
+  .md-preview h6 {
+    @apply mt-6 mb-2 font-bold text-highlighted;
+  }
+  .md-preview pre {
+    @apply my-4 overflow-x-auto rounded-lg border border-default bg-muted p-4 font-mono text-[0.8125rem] leading-6;
+    tab-size: 4;
+  }
+  .md-preview blockquote {
+    @apply my-4 border-l-4 border-accented ps-4 text-muted;
+  }
+  .md-preview hr {
+    @apply my-6 border-default;
+  }
+  .md-preview table {
+    @apply w-auto;
+  }
+  .md-preview li > input[type="checkbox"] {
+    @apply me-1 align-middle;
+  }
+
   /* ---------- Prose (about / docs) ---------- */
   .prose {
     @apply text-default;
