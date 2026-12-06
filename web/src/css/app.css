@@ -20,6 +20,16 @@
   .nav-link {
     @apply hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:inline-flex;
   }
+  /* Mobile menu: the header nav collapses behind a toggle below the sm breakpoint. */
+  .mobile-menu {
+    @apply border-t border-default sm:hidden dark:border-white/10;
+  }
+  .mobile-menu > ul {
+    @apply container-ui flex flex-col gap-1 py-3;
+  }
+  .mobile-menu-item {
+    @apply flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-base font-medium text-muted transition-colors hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none;
+  }
   .site-footer {
     @apply border-t border-default bg-default/60 text-sm text-muted dark:border-white/10 dark:bg-(--band-bg-deep);
   }
@@ -108,7 +118,7 @@
   .editor {
     @apply relative flex overflow-hidden rounded-t-xl bg-default font-mono text-[0.8125rem] leading-6;
     /* Phones: the editor takes what the screen leaves once the options and the button fit. */
-    height: clamp(8rem, calc(100svh - 32rem), 40rem);
+    height: clamp(8rem, calc(100svh - 35rem), 40rem);
     @variant sm {
       height: clamp(18rem, 52vh, 40rem);
     }
