@@ -4,7 +4,10 @@ package mcptools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,10 +47,67 @@ type GetOutput struct {
 	ExpiresAt        string `json:"expires_at,omitempty"`
 }
 
+// RequestLinkInput are the request_secret_link arguments. The password is
+// never an argument: the link only asks the sender to choose one.
+type RequestLinkInput struct {
+	ExpiresIn        string `json:"expires_in,omitempty" jsonschema:"How long the paste the sender creates will last. Omit to keep the server default."`
+	BurnAfterReading bool   `json:"burn_after_reading,omitempty" jsonschema:"If true, the sender's paste is deleted the first time it is opened. Recommended for secrets."`
+	RequirePassword  bool   `json:"require_password,omitempty" jsonschema:"If true, the sender must choose a password before creating the paste and share it separately. The link never contains the password."`
+}
+
+// RequestLinkOutput is the request_secret_link result.
+type RequestLinkOutput struct {
+	URL              string `json:"url" jsonschema:"Link to send to the person who has the secret. It contains no secret and creates nothing by itself."`
+	ExpiresIn        string `json:"expires_in,omitempty"`
+	BurnAfterReading bool   `json:"burn_after_reading"`
+	RequirePassword  bool   `json:"require_password"`
+}
+
+// LinkSettings is what request_secret_link needs from the server.
+type LinkSettings struct {
+	// BaseURL is the public origin of the web UI, without a trailing slash.
+	BaseURL string
+	// Expirations lists the accepted expires_in values ("never" included when allowed).
+	Expirations []string
+}
+
 // Backend performs the paste operations.
 type Backend interface {
 	Create(ctx context.Context, req *mcp.CallToolRequest, in CreateInput) (*CreateOutput, error)
 	Get(ctx context.Context, req *mcp.CallToolRequest, in GetInput) (*GetOutput, error)
+	LinkSettings(ctx context.Context, req *mcp.CallToolRequest) (*LinkSettings, error)
+}
+
+// RequestLink builds a home page URL with preset creation options
+// (docs/SPEC.md §10, preset links), rejecting an expiration the server refuses.
+func RequestLink(ls *LinkSettings, in RequestLinkInput) (*RequestLinkOutput, error) {
+	base := strings.TrimRight(ls.BaseURL, "/")
+	if base == "" {
+		return nil, errors.New("the public URL of this server is unknown")
+	}
+	q := url.Values{}
+	if in.ExpiresIn != "" {
+		if !slices.Contains(ls.Expirations, in.ExpiresIn) {
+			return nil, fmt.Errorf("expires_in must be one of %s", strings.Join(ls.Expirations, ", "))
+		}
+		q.Set("expires", in.ExpiresIn)
+	}
+	if in.BurnAfterReading {
+		q.Set("burn", "1")
+	}
+	if in.RequirePassword {
+		q.Set("password", "1")
+	}
+	u := base + "/"
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	return &RequestLinkOutput{
+		URL:              u,
+		ExpiresIn:        in.ExpiresIn,
+		BurnAfterReading: in.BurnAfterReading,
+		RequirePassword:  in.RequirePassword,
+	}, nil
 }
 
 // Options configures the MCP server.
@@ -76,7 +136,7 @@ func expiryHelp(opts Options) string {
 	return help + "."
 }
 
-// NewServer returns an MCP server exposing create_paste and get_paste.
+// NewServer returns an MCP server exposing create_paste, get_paste and request_secret_link.
 func NewServer(b Backend, opts Options) *mcp.Server {
 	privacy := "Encrypted locally before upload (zero-knowledge): the server never sees the text or the key."
 	if opts.Hosted {
@@ -86,6 +146,7 @@ func NewServer(b Backend, opts Options) *mcp.Server {
 		"When the user wants to share or send text, code, logs or a document as a link, or the content is too long " +
 		"for a chat message, call create_paste and give the user the returned URL exactly as is (keep the part after #: " +
 		"it is the decryption key). When the user gives a retyc-paste link (/p/...#...), call get_paste to read it. " +
+		"When the user wants someone else to send them a secret, call request_secret_link and give them the link to forward. " +
 		privacy
 
 	s := mcp.NewServer(&mcp.Implementation{Name: "retyc-paste", Title: "Retyc Paste", Version: opts.Version},
@@ -148,6 +209,40 @@ func NewServer(b Backend, opts Options) *mcp.Server {
 			return nil, GetOutput{}, err
 		}
 		return textResult(out.Text), *out, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "request_secret_link",
+		Title: "Ask someone for a secret",
+		Description: "Build a link that asks another person to send the user a secret (password, API key, credentials) " +
+			"with preset options. The person opens it, pastes the secret and gets a share link to send back. " +
+			"The secret is encrypted in their browser: neither you nor this server ever see it. " +
+			"Nothing is created and the link contains no secret. Never put a password in it: require_password only asks " +
+			"the sender to choose one. " + expiryHelp(opts),
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:   true,
+			IdempotentHint: true,
+			OpenWorldHint:  ptr(false),
+		},
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in RequestLinkInput) (*mcp.CallToolResult, RequestLinkOutput, error) {
+		ls, err := b.LinkSettings(ctx, req)
+		if err != nil {
+			return nil, RequestLinkOutput{}, err
+		}
+		out, err := RequestLink(ls, in)
+		if err != nil {
+			return nil, RequestLinkOutput{}, err
+		}
+		var sb strings.Builder
+		sb.WriteString(out.URL)
+		sb.WriteString("\nSend this link to the person who has the secret. They paste it, click Create paste and send back " +
+			"the share link they get. The secret is encrypted in their browser.")
+		if out.RequirePassword {
+			sb.WriteString(" They must choose a password and give it to the user through another channel.")
+		}
+		if out.BurnAfterReading {
+			sb.WriteString(" Their paste can be opened only once.")
+		}
+		return textResult(sb.String()), *out, nil
 	})
 	return s
 }

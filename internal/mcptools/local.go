@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -49,6 +50,19 @@ func (b *LocalBackend) Create(ctx context.Context, _ *mcp.CallToolRequest, in Cr
 		ExpiresAt:     rfc3339(c.ExpiresAt),
 		ZeroKnowledge: true,
 	}, nil
+}
+
+// LinkSettings implements Backend: the expirations come from the server.
+func (b *LocalBackend) LinkSettings(ctx context.Context, _ *mcp.CallToolRequest) (*LinkSettings, error) {
+	cfg, err := b.Client.Config(ctx)
+	if err != nil {
+		return nil, err
+	}
+	exp := slices.Clone(cfg.Expirations)
+	if cfg.AllowNever && !slices.Contains(exp, "never") {
+		exp = append(exp, "never")
+	}
+	return &LinkSettings{BaseURL: b.Client.BaseURL(), Expirations: exp}, nil
 }
 
 // Get implements Backend.
