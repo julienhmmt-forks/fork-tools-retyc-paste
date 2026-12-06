@@ -26,13 +26,13 @@
         </div>
         <div class="editor">
           <div id="gutter" class="editor-gutter" aria-hidden="true" x-text="gutter">1</div>
-          <textarea id="editor" class="editor-text" x-model="text" @input="onInput" @scroll="onScroll" @keydown.tab="onTab"
+          <textarea id="editor" class="editor-text" x-model="text" :maxlength="maxSize" @input="onInput" @scroll="onScroll" @keydown.tab="onTab"
             wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
             aria-label="Paste content"
             placeholder="Paste or type your text here. It is encrypted before it leaves your browser."></textarea>
         </div>
         <div class="editor-bar">
-          <span x-text="stats">1 line · 0 B / 128 KB</span>
+          <span :class="statsClass" x-text="stats">1 line · 0 B / 128 KB</span>
           <span class="hidden items-center gap-3 sm:flex">
             <span>Tab inserts a tab · Shift+Tab leaves the editor</span>
             <span :class="meterClass" aria-hidden="true"><span :style="meterStyle"></span></span>
@@ -69,12 +69,13 @@
 
         <div class="flex flex-col gap-3 border-t border-default p-4 sm:flex-row sm:items-center sm:justify-between">
           <p class="hidden text-xs text-muted sm:block"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
-          <button type="button" class="btn btn-lg btn-primary btn-solid justify-center px-5 sm:order-last" @click="create" :disabled="busy">
+          <button type="button" class="btn btn-lg btn-primary btn-solid justify-center px-5 sm:order-last" @click="create" :disabled="createDisabled">
             <span x-show="busy" class="animate-spin">{{i loader-circle size-4 }}</span>
             <span x-show="!busy">{{i lock size-4 }}</span>
             <span x-text="createLabel">Create paste</span>
           </button>
           <div class="flex-1 sm:order-2">
+            <p x-show="over" x-cloak role="alert" class="alert alert-error">{{i triangle-alert size-4 mt-0.5 flex-none }} <span x-text="tooLargeMessage"></span></p>
             <p x-show="error" x-cloak role="alert" class="alert alert-error">{{i triangle-alert size-4 mt-0.5 flex-none }} <span x-text="error"></span></p>
             <p x-show="warn" x-cloak class="alert alert-warn">{{i triangle-alert size-4 mt-0.5 flex-none }} <span x-text="warn"></span></p>
           </div>
