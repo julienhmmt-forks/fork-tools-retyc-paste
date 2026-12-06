@@ -118,7 +118,7 @@
   .editor {
     @apply relative flex overflow-hidden rounded-t-xl bg-default font-mono text-[0.8125rem] leading-6;
     /* Phones: the editor takes what the screen leaves once the options and the button fit. */
-    height: clamp(8rem, calc(100svh - 32rem), 40rem);
+    height: clamp(8rem, calc(100svh - 35rem), 40rem);
     @variant sm {
       height: clamp(18rem, 52vh, 40rem);
     }
