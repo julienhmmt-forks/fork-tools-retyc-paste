@@ -242,6 +242,7 @@ async function renderPages(urls: { css: string; app: string; theme: string; font
     header: await read("partials/header.html"),
     footer: await read("partials/footer.html"),
     "ai-dialog": await read("partials/ai-dialog.html"),
+    "qr-dialog": await read("partials/qr-dialog.html"),
   };
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const expand = (html: string): string =>

@@ -1,6 +1,7 @@
 import { deletePaste, getConfig } from "./api";
 import { DEFAULT_CONFIG, expirationChoices, publish, type Published } from "./publish";
 import { parsePresets } from "./pure";
+import { openQRDialog } from "./qr";
 import { copyText, errorMessage, fmtBytes, hasCrypto, MSG_NO_CRYPTO } from "./util";
 
 export const CLONE_KEY = "retyc-paste:clone";
@@ -216,6 +217,9 @@ export default () => ({
     } catch (e) {
       this.error = errorMessage(e);
     }
+  },
+  showQr() {
+    if (this.result && !this.deleted) openQRDialog(this.result.url, "QR code of the share link");
   },
   reset() {
     this.result = null;
