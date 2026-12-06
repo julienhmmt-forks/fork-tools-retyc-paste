@@ -256,13 +256,21 @@ type Store interface {
 - Hosted: `/mcp` (streamable HTTP, stateless, JSON responses, no authentication), enabled by
   config. Meant to be added as a remote/custom connector by URL (`<PUBLIC_URL>/mcp`). Tools:
   `create_paste` (server-side encryption: requires `allow_server_encryption`), `get_paste`
-  (takes a full share URL; the server decrypts, so the key reaches the server: documented).
+  (takes a full share URL; the server decrypts, so the key reaches the server: documented),
+  `request_secret_link` (builds a preset link, §10, for someone to send the user a secret).
   Rate-limited like the API. Only `POST` is served (`GET` 405: no server-initiated stream), no
   CORS (connectors call it from their servers), cross-site browser requests 403 (§4).
 - The initialize result carries `instructions`; tools carry annotations (`create_paste`:
   not read-only, not destructive, open world; `get_paste`: destructive, since it consumes
-  burn-after-reading pastes). The `create_paste` text result starts with the share URL; the
-  hosted server lists its actual expirations in the tool description.
+  burn-after-reading pastes; `request_secret_link`: read-only, idempotent, closed world).
+  The `create_paste` text result starts with the share URL; the hosted server lists its actual
+  expirations in the tool description.
+- `request_secret_link` (`expires_in`, `burn_after_reading`, `require_password`, all optional)
+  returns `<base>/?expires=…&burn=1&password=1` with only the options set, and a text result
+  starting with that URL. It stores nothing and sees no secret: the sender encrypts in the
+  browser, so it is zero-knowledge in both modes. It never takes a password, only
+  `require_password`. `expires_in` must be an allowed value (`never` only when allowed), else
+  a tool error lists them; the local server reads them from `GET /api/v1/config`.
 - Local: `retyc-paste mcp --server https://paste.retyc.com` (stdio). Same tools, but crypto
   runs locally: zero-knowledge. Uses `pkg/client`.
 - SDK: `github.com/modelcontextprotocol/go-sdk`.
