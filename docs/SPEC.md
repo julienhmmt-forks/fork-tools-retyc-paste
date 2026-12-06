@@ -304,6 +304,16 @@ tokens taken from `~/dev/RETYC/retyc-website`. Built into `web/dist`, embedded w
 `go:embed` (package `web`, `web.Dist`). Strict CSP (no inline script/style, no eval).
 Footer and about page link to https://retyc.com/ (backlinks, no `nofollow`).
 
+Preset links: the home page reads creation options from its query string, so a link like
+`https://paste.retyc.com/?expires=1h&burn=1&password=1` asks someone to send a secret with
+chosen settings. `expires` must be one of the instance's choices (`GET /api/v1/config`,
+`never` only when allowed); `burn` and `password` take `1`, `true`, `0` or `false` (case
+insensitive). `password=1` only makes a password mandatory before creating: the password
+itself is never read from the URL (query strings end up in server logs and browser history).
+Any other `password` value is ignored with a warning and removed from the history entry.
+Invalid values and unknown parameters are ignored silently: the form keeps its defaults. The
+user can still change every option; "New paste" restores the preset burn setting.
+
 WebMCP ([W3C WebML CG draft](https://webmachinelearning.github.io/webmcp/)): when
 `document.modelContext` exists, every page registers `create_paste` (`text`, `expires_in`,
 `burn_after_reading`, `password`; encrypts in the page with format v1 and returns `url`,

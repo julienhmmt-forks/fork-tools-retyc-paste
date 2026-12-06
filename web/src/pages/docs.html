@@ -6,6 +6,7 @@
       <ul>
         <li><a href="#ai">Use it with your AI</a></li>
         <li><a href="#curl">From the command line, no install</a></li>
+        <li><a href="#presets">Ask someone for a secret</a></li>
         <li><a href="#api">REST API reference</a></li>
         <li><a href="#advanced">Advanced: end-to-end encryption</a></li>
       </ul>
@@ -88,6 +89,19 @@
 # {"id":"AbC123xYz789","url":"https://paste.retyc.com/p/AbC123xYz789#&lt;key&gt;",
 #  "delete_token":"...","expires_at":"2026-12-05T10:00:00Z","server_encrypted":true}</code></pre></div>
       <p>As with the AI connector, the server encrypts the text for you: convenient, but <strong>not zero-knowledge</strong>. The administrator can disable this mode (<code>allow_server_encryption</code>).</p>
+    </section>
+
+    <section id="presets" aria-labelledby="presets-title">
+      <h2 id="presets-title">Ask someone for a secret</h2>
+      <p>Need a colleague to send you an API key or a password? Send them a link to the home page with the options already chosen. They paste the secret, click <strong>Create paste</strong> and send you back the share link. The text is still encrypted in their browser.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/?expires=1h&amp;burn=1</code></pre></div>
+      <ul>
+        <li><code>expires</code>: one of the expirations the instance allows (<code>5m</code>, <code>1h</code>, <code>1d</code>, <code>1w</code>, <code>1mo</code> on paste.retyc.com).</li>
+        <li><code>burn</code>: <code>1</code> or <code>true</code> to turn on burn after reading, <code>0</code> or <code>false</code> to turn it off.</li>
+        <li><code>password</code>: <code>1</code> or <code>true</code> to require a password before the paste can be created. Share that password through another channel.</li>
+      </ul>
+      <p>The link only sets the options: the person can still change them. Invalid values are ignored and the usual defaults apply. <strong>Never put a password in the link itself</strong>: URLs end up in server logs and browser history. <code>?password=1</code> only asks for one, and any other value is ignored.</p>
+      <div class="codeblock"><button type="button">{{i copy size-3.5 }}<span data-label>Copy</span></button><pre><code>https://paste.retyc.com/?expires=1d&amp;burn=1&amp;password=1</code></pre></div>
     </section>
 
     <section id="api" aria-labelledby="api-title">
