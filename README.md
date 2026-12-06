@@ -57,6 +57,7 @@ its own domain.
 - Zero-knowledge by default: the key lives in the URL fragment and never reaches the server.
 - AES-256-GCM, optional password (PBKDF2 + HKDF), compressed before encryption.
 - Burn after reading (atomic: only one reader ever gets the paste) and expiration.
+- QR code of the share link, generated in the browser (the key never leaves it), to hand a paste to a phone.
 - Local filesystem or any S3-compatible storage (AWS, RustFS, Garage, Ceph, Scaleway, OVH...).
 - REST API, CLI (`create`, `get`) and MCP server (hosted or local over stdio).
 - Per-IP rate limiting, strict CSP, single binary with embedded frontend.

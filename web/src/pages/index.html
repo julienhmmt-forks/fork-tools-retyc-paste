@@ -102,6 +102,7 @@
               <span x-text="copyLabel">Copy</span>
             </button>
             <a class="btn btn-lg btn-neutral btn-outline" :href="resultHref" target="_blank" rel="noopener">{{i external-link size-4 }} <span>Open</span></a>
+            <button type="button" class="btn btn-lg btn-neutral btn-outline" @click="showQr" :disabled="deleted" aria-haspopup="dialog">{{i qr-code size-4 }} <span>QR code</span></button>
           </div>
         </div>
         <p x-show="shareHint" x-cloak class="alert alert-info mt-4" x-text="shareHint"></p>
@@ -132,3 +133,4 @@
 
   </div>
 </div>
+{{partial:qr-dialog}}

@@ -1,0 +1,10 @@
+<dialog id="qr-dialog" class="qr-dialog" aria-labelledby="qr-dialog-title" aria-describedby="qr-dialog-note">
+  <div class="p-5 sm:p-6">
+    <header class="mb-4 flex items-start justify-between gap-4">
+      <h2 id="qr-dialog-title" class="text-lg font-bold text-highlighted">Open on another device</h2>
+      <button type="button" class="qr-dialog-close" data-qr-close aria-label="Close">{{i x size-5 }}</button>
+    </header>
+    <div id="qr-code" class="mx-auto aspect-square w-full max-w-72 overflow-hidden rounded-lg bg-white"></div>
+    <p id="qr-dialog-note" class="mt-4 text-xs text-muted">Like the link, this code contains the decryption key: show it only to the intended reader.</p>
+  </div>
+</dialog>

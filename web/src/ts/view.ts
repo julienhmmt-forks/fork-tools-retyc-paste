@@ -2,6 +2,7 @@ import { ApiError, getConfig, getMeta, getPaste, type PasteDoc } from "./api";
 import { b64uDecode, decrypt, DecryptError, type Bytes, type Sealed } from "./crypto";
 import { CLONE_KEY } from "./create";
 import { countLines, gutterText, MAX_VIEW_BYTES, plaintextLimit } from "./pure";
+import { openQRDialog } from "./qr";
 import { copyText, errorMessage, fmtRemaining, hasCrypto, MSG_GENERIC, MSG_NO_CRYPTO, MSG_NOT_FOUND } from "./util";
 import { setPasteSource } from "./webmcp";
 
@@ -224,6 +225,9 @@ export default () => {
       this.linkCopied = true;
       setTimeout(() => (this.linkCopied = false), 1800);
     }
+  },
+  showQr() {
+    if (!this.burned) openQRDialog(location.href, "QR code of this paste's link");
   },
   download() {
     const url = URL.createObjectURL(new Blob([this.text], { type: "text/plain;charset=utf-8" }));

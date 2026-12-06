@@ -18,6 +18,7 @@
     "@alpinejs/csp": "^3.15.0",
     "@fontsource/dm-sans": "^5.2.0",
     "@iconify-json/lucide": "^1.2.0",
-    "@iconify-json/simple-icons": "^1.2.0"
+    "@iconify-json/simple-icons": "^1.2.0",
+    "uqr": "^0.1.3"
   }
 }
