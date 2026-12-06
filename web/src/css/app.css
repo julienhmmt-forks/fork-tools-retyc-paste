@@ -20,6 +20,16 @@
   .nav-link {
     @apply hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:inline-flex;
   }
+  /* Mobile menu: the header nav collapses behind a toggle below the sm breakpoint. */
+  .mobile-menu {
+    @apply border-t border-default sm:hidden dark:border-white/10;
+  }
+  .mobile-menu > ul {
+    @apply container-ui flex flex-col gap-1 py-3;
+  }
+  .mobile-menu-item {
+    @apply flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-base font-medium text-muted transition-colors hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none;
+  }
   .site-footer {
     @apply border-t border-default bg-default/60 text-sm text-muted dark:border-white/10 dark:bg-(--band-bg-deep);
   }

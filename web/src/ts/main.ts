@@ -8,6 +8,29 @@ import { browserEnv, initWebMCP } from "./webmcp";
 Alpine.data("aiSetup", aiSetup);
 Alpine.data("create", create);
 Alpine.data("view", view);
+// Header: below the sm breakpoint the nav collapses behind a menu toggle.
+interface SiteNav {
+  open: boolean;
+  readonly isClosed: boolean;
+  readonly expanded: string;
+  toggle(): void;
+  close(): void;
+}
+Alpine.data("siteNav", (): SiteNav => ({
+  open: false,
+  get isClosed() {
+    return !this.open;
+  },
+  get expanded() {
+    return String(this.open);
+  },
+  toggle() {
+    this.open = !this.open;
+  },
+  close() {
+    this.open = false;
+  },
+}));
 Alpine.data("themeToggle", () => ({
   toggle() {
     const dark = document.documentElement.classList.toggle("dark");
