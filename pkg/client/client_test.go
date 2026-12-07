@@ -235,3 +235,16 @@ func mustClient(t *testing.T, u string, opts ...client.Option) *client.Client {
 	}
 	return c
 }
+
+func TestParseShareURLErrorHidesKey(t *testing.T) {
+	key := strings.Repeat("A", 43)
+	for _, raw := range []string{
+		"paste.retyc.com/p/AbC123xYz789#" + key,
+		"https://paste.retyc.com/p/AbC123xYz789%23" + key, // # percent-encoded by a chat or mail client
+	} {
+		_, err := client.ParseShareURL(raw)
+		if err == nil || strings.Contains(err.Error(), key) {
+			t.Fatalf("%s: err=%v", raw, err)
+		}
+	}
+}
