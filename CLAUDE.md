@@ -16,7 +16,9 @@ Module `github.com/retyc/retyc-paste`, licence AGPL-3.0. Public instance: **http
 - `web/`: pages `src/pages`, partials `src/partials` (incl. global `ai-dialog`), TS `src/ts`
   (`webmcp.ts` = W3C WebMCP tools), build `scripts/build.ts` → `web/dist` (gitignored, embedded).
 - `js/`: bun workspace of npm packages: `client` (`@retyc/paste`, zero-knowledge JS client, no deps).
-  Released by tagging `js/vX.Y.Z` (`.github/workflows/release-js.yml`).
+  Released by tagging `js/vX.Y.Z` (`.github/workflows/release-js.yml`): npm trusted publishing (OIDC,
+  no token), the only place the npm CLI is used (bun cannot do OIDC). Bump with `cd js && bun run bump
+  X.Y.Z`; procedure in `docs/releasing-js-packages.md`.
 
 ## Rules
 

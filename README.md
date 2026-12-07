@@ -336,6 +336,9 @@ make docker-build  # from-source image (Dockerfile.dev)
 make snapshot      # local goreleaser snapshot
 ```
 
+JS packages (`js/`): `cd js && bun install && bun run check && bun test && bun run build`;
+releases: [docs/releasing-js-packages.md](docs/releasing-js-packages.md).
+
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---

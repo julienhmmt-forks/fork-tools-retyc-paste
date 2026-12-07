@@ -17,17 +17,17 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "default": "./dist/index.js"
     }
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "files": ["dist", "LICENSE"],
   "engines": {
     "node": ">=20.12"
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts --outdir dist --target browser --format esm && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && cp ../../LICENSE LICENSE && bun build src/index.ts --outdir dist --target browser --format esm && tsc -p tsconfig.build.json",
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.build.json",
     "test": "bun test",
     "prepublishOnly": "bun run check && bun run build"

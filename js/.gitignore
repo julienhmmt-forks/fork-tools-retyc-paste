@@ -1,3 +1,5 @@
 node_modules/
 dist/
 *.tgz
+# Copied from the repository root at build time
+LICENSE
