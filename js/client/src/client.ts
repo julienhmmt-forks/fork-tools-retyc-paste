@@ -6,7 +6,7 @@ import { ApiError, CorruptError, DecryptError, ForeignServerError, PasswordRequi
 import { normalizeBaseURL, parseHTTPURL, parseShareURL, shareURL, type ShareURL, validID } from "./shareurl.js";
 
 /** Version of this library. */
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 /** The public instance, used when no server is given. */
 export const DEFAULT_SERVER = "https://paste.retyc.com";
 /** User-Agent sent when none is configured (browsers may ignore it). */
