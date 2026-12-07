@@ -59,3 +59,11 @@ test("rejects invalid metadata", async () => {
   expect(validLanguage("c++")).toBe(true);
   expect(validLanguage("")).toBe(false);
 });
+
+test("a leading BOM is kept, like Go (v1 and v2)", async () => {
+  const key = newKey();
+  for (const opts of [{}, { title: "a.txt" }]) {
+    const c = await decryptContent(key, await encrypt(key, "\ufeffhello", opts));
+    expect(c.text).toBe("\ufeffhello");
+  }
+});

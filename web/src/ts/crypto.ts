@@ -1,6 +1,6 @@
 // retyc-paste crypto formats v1 and v2 (docs/SPEC.md §2), WebCrypto only.
 const te = new TextEncoder();
-const td = new TextDecoder("utf-8", { fatal: true });
+const td = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export const PBKDF2_ITERATIONS = 600_000;
 export const MAX_PLAINTEXT = 16 * 1024 * 1024; // default decompression bomb guard (see plaintextLimit)
