@@ -1,6 +1,6 @@
 {
   "name": "@retyc/paste",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-knowledge client for retyc-paste: encrypt locally, share a link, read and decrypt pastes.",
   "license": "AGPL-3.0-only",
   "author": "Retyc",
