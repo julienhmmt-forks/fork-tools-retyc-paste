@@ -34,6 +34,7 @@ decryption fail. Clients must rebuild the AAD from the flags returned by the ser
 
 Browser: `CompressionStream("deflate-raw")`, `crypto.subtle` (PBKDF2, HKDF, AES-GCM).
 Go: `compress/flate`, `golang.org/x/crypto/{pbkdf2,hkdf}` or stdlib equivalents, `crypto/aes` + `crypto/cipher`.
+JavaScript client (`js/client`): same WebCrypto + `CompressionStream` calls as the browser.
 
 ### Format v2: title and language
 

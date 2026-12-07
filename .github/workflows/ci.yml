@@ -27,6 +27,7 @@ jobs:
       pull-requests: read
     outputs:
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
+      js: ${{ github.event_name != 'pull_request' || steps.filter.outputs.js == 'true' }}
       go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go == 'true' }}
       s3: ${{ github.event_name != 'pull_request' || steps.filter.outputs.s3 == 'true' }}
       release: ${{ github.event_name != 'pull_request' || steps.filter.outputs.release == 'true' }}
@@ -55,6 +56,12 @@ jobs:
               - *workflow
               - web/**
               - internal/crypto/testdata/** # web/test/crypto.test.ts
+            js:
+              - *workflow
+              - *gomod
+              - js/**
+              - "**/*.go" # integration tests run against the Go server
+              - internal/crypto/testdata/** # js/client/test
             go:
               - *workflow
               - *gomod
@@ -101,6 +108,46 @@ jobs:
       - name: Build
         working-directory: web
         run: bun run build
+
+  js:
+    name: JS packages
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Check
+        run: bun run check
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Interop: the integration tests create and read pastes on a real Go server.
+      - name: Start a Go server
+        working-directory: .
+        run: |
+          go build -o "$RUNNER_TEMP/retyc-paste" ./cmd/retyc-paste
+          "$RUNNER_TEMP/retyc-paste" serve -listen 127.0.0.1:18080 -data-dir "$RUNNER_TEMP/data" -rate-create 0 -rate-read 0 > "$RUNNER_TEMP/server.log" 2>&1 &
+          timeout 30 sh -c 'until curl -fs http://127.0.0.1:9090/readyz; do sleep 1; done'
+      - name: Test
+        env:
+          RETYC_PASTE_TEST_SERVER: http://127.0.0.1:18080
+        run: bun test
+      - name: Build
+        run: bun run build
+      - name: Server log
+        if: failure()
+        run: cat "$RUNNER_TEMP/server.log"
 
   s3:
     name: S3 conformance (RustFS)

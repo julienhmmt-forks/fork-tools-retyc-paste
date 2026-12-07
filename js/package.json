@@ -1,0 +1,11 @@
+{
+  "name": "retyc-paste-js",
+  "private": true,
+  "type": "module",
+  "workspaces": ["*"],
+  "scripts": {
+    "check": "bun run --filter '*' check",
+    "test": "bun test",
+    "build": "bun run --filter '*' build"
+  }
+}
