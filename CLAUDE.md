@@ -6,8 +6,8 @@ Module `github.com/retyc/retyc-paste`, licence AGPL-3.0. Public instance: **http
 ## Map
 
 - `docs/SPEC.md`: the contract (crypto format, API, storage, config). Change it first, code second.
-- `internal/crypto` + `testdata/vectors.json`: v1 format. Go AND `web/src/ts/crypto.ts` must decrypt
-  every vector. Regenerate only on purpose: `go test ./internal/crypto -run TestVectors -update`.
+- `internal/crypto` + `testdata/vectors.json`: v1 format. Go, `web/src/ts/crypto.ts` AND
+  `js/client/src/crypto.ts` must decrypt every vector. Regenerate only on purpose: `go test ./internal/crypto -run TestVectors -update`.
 - `internal/server/routes.go`: single route table → ServeMux + OpenAPI. After a route/type change run
   `make generate` and commit `api/openapi.json` with it (CI fails on drift).
 - `internal/paste` (shared API/MCP logic), `internal/store/{local,s3}` (+ `storetest` conformance),
@@ -15,6 +15,10 @@ Module `github.com/retyc/retyc-paste`, licence AGPL-3.0. Public instance: **http
   `pkg/client` (zero-knowledge Go client), `cmd/retyc-paste` (serve, purge, mcp, create, get, openapi).
 - `web/`: pages `src/pages`, partials `src/partials` (incl. global `ai-dialog`), TS `src/ts`
   (`webmcp.ts` = W3C WebMCP tools), build `scripts/build.ts` → `web/dist` (gitignored, embedded).
+- `js/`: bun workspace of npm packages: `client` (`@retyc/paste`, zero-knowledge JS client, no deps).
+  Released by tagging `js/vX.Y.Z` (`.github/workflows/release-js.yml`): npm trusted publishing (OIDC,
+  no token), the only place the npm CLI is used (bun cannot do OIDC). Bump with `cd js && bun run bump
+  X.Y.Z`; procedure in `docs/releasing-js-packages.md`.
 
 ## Rules
 
@@ -32,7 +36,7 @@ Module `github.com/retyc/retyc-paste`, licence AGPL-3.0. Public instance: **http
 
 ## Checks
 
-`make test lint generate` then `git diff --exit-code api/`. S3 tests run against **RustFS** (not MinIO):
+`make test lint generate` then `git diff --exit-code api/`. JS packages: `cd js && bun run check && bun test && bun run build`. S3 tests run against **RustFS** (not MinIO):
 `docker compose --profile s3 up -d`, then `RETYC_PASTE_TEST_S3_ENDPOINT=http://127.0.0.1:9000
 RETYC_PASTE_TEST_S3_ACCESS_KEY=rustfsadmin RETYC_PASTE_TEST_S3_SECRET_KEY=rustfsadmin go test ./internal/store/...`.
 Local release dry run: `goreleaser release --snapshot --clean --skip=sign,sbom` (no cosign/syft here).

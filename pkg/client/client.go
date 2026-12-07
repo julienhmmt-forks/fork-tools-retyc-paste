@@ -64,7 +64,7 @@ func WithUserAgent(ua string) Option { return func(c *Client) { c.userAgent = ua
 func New(baseURL string, opts ...Option) (*Client, error) {
 	u, err := url.Parse(strings.TrimRight(baseURL, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("client: invalid server URL %q", baseURL)
+		return nil, errors.New("client: invalid server URL (expected http(s)://host)")
 	}
 	u.RawQuery, u.Fragment = "", ""
 	c := &Client{base: u, http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: noRedirect}, userAgent: DefaultUserAgent}
@@ -399,7 +399,7 @@ type ShareURL struct {
 func ParseShareURL(raw string) (*ShareURL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("client: invalid share URL %q", raw)
+		return nil, errors.New("client: invalid share URL (expected https://host/p/<id>#<key>)") // never echo it: it holds the key
 	}
 	i := strings.LastIndex(u.Path, "/p/")
 	if i < 0 {
@@ -407,7 +407,7 @@ func ParseShareURL(raw string) (*ShareURL, error) {
 	}
 	id := u.Path[i+3:]
 	if !validID(id) {
-		return nil, fmt.Errorf("client: invalid paste id %q", id)
+		return nil, errors.New("client: invalid paste id (expected 12 letters or digits)") // the path may hold the key
 	}
 	if u.Fragment == "" {
 		return nil, errors.New("client: the share URL has no #key fragment")

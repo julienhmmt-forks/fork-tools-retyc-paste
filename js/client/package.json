@@ -1,0 +1,39 @@
+{
+  "name": "@retyc/paste",
+  "version": "0.1.0",
+  "description": "Zero-knowledge client for retyc-paste: encrypt locally, share a link, read and decrypt pastes.",
+  "license": "AGPL-3.0-only",
+  "author": "Retyc",
+  "homepage": "https://paste.retyc.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/retyc/retyc-paste.git",
+    "directory": "js/client"
+  },
+  "bugs": "https://github.com/retyc/retyc-paste/issues",
+  "keywords": ["retyc", "paste", "pastebin", "zero-knowledge", "end-to-end-encryption", "e2ee", "aes-gcm", "privatebin"],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "LICENSE"],
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "build": "rm -rf dist && cp ../../LICENSE LICENSE && bun build src/index.ts --outdir dist --target browser --format esm && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.build.json",
+    "test": "bun test",
+    "prepublishOnly": "bun run check && bun run build"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.0"
+  }
+}

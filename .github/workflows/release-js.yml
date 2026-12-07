@@ -1,0 +1,78 @@
+name: Release JS
+
+# Publishes the JS packages of js/ (today @retyc/paste) to npm. Tag
+# `js/vX.Y.Z` after setting that version with `cd js && bun run bump X.Y.Z`.
+#
+# npm trusted publishing (OIDC): no token, the packages get signed provenance.
+# Each package declares this repository, this workflow file and the `npm`
+# environment as its trusted publisher on npmjs.com. bun cannot publish with
+# OIDC, so only the publish step uses the npm CLI, on tarballs packed by bun
+# (`bun pm pack` would also rewrite `workspace:*` dependencies, npm would not).
+on:
+  push:
+    tags: ["js/v*"]
+
+concurrency:
+  group: release-js-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Named in the npm trusted publisher settings; add required reviewers to it.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag is on master
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::tag a commit of master"; exit 1; }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Check versions match the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="${TAG#js/v}"
+          for p in client; do
+            got=$(bun -e "console.log((await Bun.file('$p/package.json').json()).version)")
+            [ "$got" = "$want" ] || { echo "js/$p is $got, tag is $want"; exit 1; }
+          done
+      - name: Check and test
+        run: bun run check && bun test
+      - name: Build
+        run: bun run build
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Pack
+        run: |
+          mkdir -p ../dist-npm
+          for p in client; do (cd "$p" && bun pm pack --destination ../../dist-npm --quiet); done
+      - name: Publish
+        working-directory: dist-npm
+        # A version already on npm is skipped, so a failed run can be re-run.
+        run: |
+          for t in *.tgz; do
+            spec=$(tar -xOzf "$t" package/package.json | bun -e "const p = JSON.parse(await Bun.stdin.text()); console.log(p.name + '@' + p.version)")
+            if npx --yes npm@11.21.3 view "$spec" version >/dev/null 2>&1; then
+              echo "$spec already published, skipped"
+            else
+              # Pre-releases (X.Y.Z-beta.1) go to the `next` dist-tag, never `latest`.
+              case "${spec##*@}" in *-*) tag=next ;; *) tag=latest ;; esac
+              npx --yes npm@11.21.3 publish "$t" --access public --provenance --tag "$tag"
+            fi
+          done

@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/retyc/retyc-paste/internal/crypto"
 	"github.com/retyc/retyc-paste/pkg/client"
 )
 
@@ -85,6 +86,9 @@ func (b *LocalBackend) Get(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	}
 	if m.Password && in.Password == "" {
 		return nil, fmt.Errorf("%w: call again with the password (the paste was not read)", client.ErrPasswordRequired)
+	}
+	if m.Version != 0 && !crypto.SupportedVersion(m.Version) {
+		return nil, fmt.Errorf("client: unsupported paste version %d (the paste was not read)", m.Version)
 	}
 	p, err := c.Fetch(ctx, su.ID)
 	if err != nil {

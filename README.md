@@ -62,7 +62,8 @@ its own domain.
   when not given), coloured diffs and a Markdown preview, all rendered in the browser.
 - Preview before publishing: see the paste as its readers will, before it is encrypted and sent.
 - Local filesystem or any S3-compatible storage (AWS, RustFS, Garage, Ceph, Scaleway, OVH...).
-- REST API, CLI (`create`, `get`) and MCP server (hosted or local over stdio).
+- REST API, CLI (`create`, `get`), MCP server (hosted or local over stdio) and a zero-knowledge
+  JavaScript client ([`@retyc/paste`](js/client)).
 - Per-IP rate limiting, strict CSP, single binary with embedded frontend.
 - Signed releases with SBOMs and build provenance.
 
@@ -223,6 +224,17 @@ retyc-paste create --server https://paste.retyc.com --title main.go main.go
 retyc-paste get 'https://paste.retyc.com/p/AbC123xYz789#<key>'
 ```
 
+From JavaScript or TypeScript (browsers, Node >= 20.12, Bun, Deno), the
+[`@retyc/paste`](js/client) package encrypts locally too:
+
+```ts
+import { Client } from "@retyc/paste";
+
+const paste = new Client("https://paste.retyc.com");
+const { url } = await paste.create("secret", { expiresIn: "1h", burnAfterReading: true });
+const { text } = await paste.get(url);
+```
+
 ---
 
 ## MCP
@@ -323,6 +335,9 @@ make lint
 make docker-build  # from-source image (Dockerfile.dev)
 make snapshot      # local goreleaser snapshot
 ```
+
+JS packages (`js/`): `cd js && bun install && bun run check && bun test && bun run build`;
+releases: [docs/releasing-js-packages.md](docs/releasing-js-packages.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 

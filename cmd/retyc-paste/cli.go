@@ -162,6 +162,9 @@ func cmdGet(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
+	if meta.Version != 0 && !crypto.SupportedVersion(meta.Version) {
+		return fmt.Errorf("client: unsupported paste version %d (the paste was not read)", meta.Version)
+	}
 	pw := ""
 	if meta.Password {
 		if pw = os.Getenv(envPassword); pw == "" {
