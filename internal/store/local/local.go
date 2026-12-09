@@ -1,11 +1,15 @@
 // Package local implements a filesystem paste store.
 //
 // Layout: <dir>/<id[0:2]>/<id>.json, a one-line expiry header followed by
-// the JSON paste (see headerPrefix). Writes go through a temp file that is
-// fsynced then hard-linked into place (link fails if the name exists, so
-// Create never overwrites). Take opens a paste, then claims it by renaming it
-// to a unique tombstone name (rename is atomic, so exactly one caller wins)
-// and reads it through the descriptor opened first.
+// the JSON paste (see headerPrefix). Create writes the file in place, opened
+// with O_EXCL so it never overwrites, even across processes, then fsyncs it
+// and its directory. No temp file, rename or hard link: the id is random and
+// only returned once Create is done, so nobody can read a paste being
+// written. A crash mid-write leaves a truncated file that nobody holds the id
+// of; Purge removes it once its header is past or unreadable. Take opens a
+// paste, then claims it by renaming it to a unique tombstone name (rename is
+// atomic, so exactly one caller wins) and reads it through the descriptor
+// opened first.
 package local
 
 import (
@@ -26,11 +30,13 @@ import (
 )
 
 const (
-	ext        = ".json"
+	ext = ".json"
+	// tmpPrefix marks temp files of older versions, which wrote through a
+	// temp file then renamed it; Purge still removes leftovers.
 	tmpPrefix  = ".tmp-"
 	takePrefix = ".take-"
-	// staleAfter is the age after which leftover temp/tombstone files
-	// (from a crash) are removed by Purge.
+	// staleAfter is the age after which leftovers of a crash (temp and
+	// tombstone files, pastes with an unreadable header) are removed by Purge.
 	staleAfter = time.Hour
 
 	// Each paste file starts with a one-line header holding its expiry,
@@ -87,46 +93,61 @@ func (s *Store) Create(ctx context.Context, p *store.Paste) error {
 	if err != nil {
 		return fmt.Errorf("local store: encode: %w", err)
 	}
-	dir := shard(p.ID)
-	if err := s.root.MkdirAll(dir, 0o700); err != nil {
+	// The shard is opened once: every operation on an "ab/..." path through
+	// s.root would open and close the shard directory again, which costs a
+	// round trip each on FUSE or network filesystems.
+	sh, err := s.openShard(shard(p.ID))
+	if err != nil {
 		return fmt.Errorf("local store: %w", err)
 	}
-	tmp := dir + "/" + tmpPrefix + p.ID + "-" + randSuffix()
-	if err := s.writeSync(tmp, data); err != nil {
-		_ = s.root.Remove(tmp)
-		return fmt.Errorf("local store: %w", err)
-	}
-	defer s.root.Remove(tmp) //nolint:errcheck // best effort, Purge removes leftovers
-	if err := s.root.Link(tmp, pastePath(p.ID)); err != nil {
+	defer sh.Close()
+	name := p.ID + ext
+	if err := writeSync(sh, name, data); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return store.ErrExists
 		}
 		return fmt.Errorf("local store: %w", err)
 	}
-	if err := s.syncDir(dir); err != nil {
+	if err := syncDir(sh); err != nil {
 		return fmt.Errorf("local store: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) writeSync(name string, data []byte) error {
-	f, err := s.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// openShard opens a shard directory, creating it only when it is missing.
+func (s *Store) openShard(dir string) (*os.Root, error) {
+	sh, err := s.root.OpenRoot(dir)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return sh, err
+	}
+	if err := s.root.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, err
+	}
+	return s.root.OpenRoot(dir)
+}
+
+// writeSync creates name (failing with fs.ErrExist if it is taken), writes
+// data and fsyncs it. On a write failure the partial file is removed.
+func writeSync(sh *os.Root, name string, data []byte) error {
+	f, err := sh.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	return f.Close()
+	if err != nil {
+		_ = sh.Remove(name)
+	}
+	return err
 }
 
-func (s *Store) syncDir(dir string) error {
-	d, err := s.root.Open(dir)
+func syncDir(sh *os.Root) error {
+	d, err := sh.Open(".")
 	if err != nil {
 		return err
 	}
@@ -178,6 +199,10 @@ func decode(name string, data []byte) (*store.Paste, error) {
 
 // readExpiry returns the expiry of a stored paste (nil: never) from its
 // header, falling back to decoding legacy header-less files.
+// errCorrupt marks a paste file whose expiry cannot be parsed, as left by a
+// crash during Create (as opposed to an I/O error reading it).
+var errCorrupt = errors.New("corrupt paste file")
+
 func (s *Store) readExpiry(name string) (*time.Time, error) {
 	f, err := s.root.Open(name)
 	if err != nil {
@@ -186,6 +211,9 @@ func (s *Store) readExpiry(name string) (*time.Time, error) {
 	defer f.Close()
 	buf := make([]byte, maxHeader)
 	n, err := io.ReadFull(f, buf)
+	if errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%w: empty file", errCorrupt)
+	}
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, err
 	}
@@ -197,20 +225,20 @@ func (s *Store) readExpiry(name string) (*time.Time, error) {
 		}
 		var x expiryOnly
 		if err := json.Unmarshal(data, &x); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", errCorrupt, err)
 		}
 		return x.ExpiresAt, nil
 	}
 	line, _, ok := bytes.Cut(buf[len(headerPrefix):], []byte{'\n'})
 	if !ok {
-		return nil, errors.New("truncated header")
+		return nil, fmt.Errorf("%w: truncated header", errCorrupt)
 	}
 	if string(line) == headerNever {
 		return nil, nil
 	}
 	t, err := time.Parse(time.RFC3339Nano, string(line))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errCorrupt, err)
 	}
 	return &t, nil
 }
@@ -330,6 +358,14 @@ func (s *Store) Purge(ctx context.Context, now time.Time) (int, error) {
 				continue
 			}
 			exp, err := s.readExpiry(full)
+			if errors.Is(err, errCorrupt) {
+				// Truncated by a crash during Create. The age check
+				// leaves alone a file being written right now.
+				if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > staleAfter {
+					_ = s.root.Remove(full)
+				}
+				continue
+			}
 			if err != nil || exp == nil || now.Before(*exp) {
 				continue // removed concurrently, unreadable, never or not yet expiring
 			}
