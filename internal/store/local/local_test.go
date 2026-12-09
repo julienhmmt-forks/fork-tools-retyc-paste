@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,94 @@ func TestConformance(t *testing.T) {
 		}
 		return s
 	})
+}
+
+func TestCreateNeverOverwrites(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	const id = "abcdefABCDEF"
+	var wg sync.WaitGroup
+	var created atomic.Int32
+	for i := range 20 {
+		wg.Go(func() {
+			err := s.Create(ctx, &store.Paste{ID: id, Version: 1, Ciphertext: []byte{byte(i)}})
+			switch {
+			case err == nil:
+				created.Add(1)
+			case !errors.Is(err, store.ErrExists):
+				t.Errorf("create: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := created.Load(); n != 1 {
+		t.Errorf("%d creates succeeded, want 1", n)
+	}
+	files, err := os.ReadDir(filepath.Join(s.root.Name(), "ab"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Name() != id+ext {
+		t.Errorf("shard holds %v, want only %s", files, id+ext)
+	}
+}
+
+// A crash during Create leaves a truncated paste: Purge removes it once old
+// enough, but leaves alone one that may still be being written.
+func TestPurgeRemovesTruncatedPastes(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shard := filepath.Join(dir, "ab")
+	if err := os.MkdirAll(shard, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"abcdefABCDE0": "",                         // crash right after open
+		"abcdefABCDE1": headerPrefix + "2030-01",   // crash in the header
+		"abcdefABCDE2": headerPrefix + "garbage\n", // unparseable expiry
+		"abcdefABCDE3": `{"id":"abcdefABCDE3"`,     // legacy file, truncated
+	}
+	old := time.Now().Add(-2 * staleAfter)
+	for id, content := range files {
+		f := filepath.Join(shard, id+ext)
+		if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := filepath.Join(shard, "abcdefABCDE4"+ext)
+	if err := os.WriteFile(fresh, []byte(headerPrefix), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(t.Context(), &store.Paste{ID: "abcdefABCDE5", Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Purge(t.Context(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("purged %d, want 0: truncated files are not expired pastes", n)
+	}
+	for id := range files {
+		if _, err := os.Stat(filepath.Join(shard, id+ext)); !os.IsNotExist(err) {
+			t.Errorf("truncated %s not removed", id)
+		}
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Error("fresh truncated file removed")
+	}
+	if _, err := s.Get(t.Context(), "abcdefABCDE5"); err != nil {
+		t.Errorf("valid paste: %v", err)
+	}
 }
 
 func TestPurgeRemovesStaleTempFiles(t *testing.T) {

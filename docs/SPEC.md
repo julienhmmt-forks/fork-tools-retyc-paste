@@ -256,12 +256,17 @@ type Store interface {
 }
 ```
 
-- `local`: one file per paste in a directory sharded by the first 2 id chars, written via
-  temp file + `rename`. Each file starts with a one-line header `#expires=<RFC3339 UTC>` or
-  `#expires=never`, then the JSON, so `Purge` reads only the header. `Take` opens the file,
-  claims it by renaming it to a unique tombstone (rename is atomic: only one caller wins),
-  refreshes the tombstone mtime, then reads from the open descriptor. `Purge` removes
-  leftover tombstones and temp files older than 1h.
+- `local`: one file per paste in a directory sharded by the first 2 id chars. `Create`
+  writes the file in place, opened with `O_EXCL` (never overwrites, even across processes),
+  then fsyncs it and its directory: no temp file, rename or hard link (some FUSE or network
+  filesystems refuse hard links). The id is random and only returned once `Create` is done,
+  so nobody can read a paste being written. Each file starts with a one-line header
+  `#expires=<RFC3339 UTC>` or `#expires=never`, then the JSON, so `Purge` reads only the
+  header. `Take` opens the file, claims it by renaming it to a unique tombstone (rename is
+  atomic: only one caller wins), refreshes the tombstone mtime, then reads from the open
+  descriptor. `Purge` removes leftovers of a crash older than 1h: tombstones, temp files of
+  older versions, and pastes whose header is unreadable (a crash during `Create`; a crash
+  after a complete `never` header leaves a file nobody can reach, removed only by hand).
 - `s3`: any S3-compatible endpoint (AWS, RustFS, Garage, Ceph, Scaleway, OVH...). Object
   `pastes/<id>.json`, plus an empty index object `expiry/<YYYYMMDDHH>/<id>` written
   concurrently with the paste (the paste is deleted again if the index write fails), so
